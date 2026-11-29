@@ -1,5 +1,7 @@
-// 画面に描いた SVG を PNG の File にする (設計図を審査に出すため)。
-export async function svgToPngFile(svgEl, filename, width = 1600) {
+// 画面に描いた SVG を画像にする (設計図を審査に出す・手描きの下書きにするため)。
+
+// SVG を指定の幅の canvas に描く
+export async function svgToCanvas(svgEl, width = 1600) {
   const vb = svgEl.viewBox.baseVal
   const height = Math.round((width * vb.height) / vb.width)
   const clone = svgEl.cloneNode(true)
@@ -17,10 +19,19 @@ export async function svgToPngFile(svgEl, filename, width = 1600) {
     canvas.width = width
     canvas.height = height
     canvas.getContext('2d').drawImage(img, 0, 0, width, height)
-    const blob = await new Promise((resolve, reject) =>
-      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('設計図を画像にできませんでした。'))), 'image/png'))
-    return new File([blob], filename, { type: 'image/png' })
+    return canvas
   } finally {
     URL.revokeObjectURL(url)
   }
+}
+
+export function canvasToPngFile(canvas, filename) {
+  return new Promise((resolve, reject) =>
+    canvas.toBlob((b) => (b
+      ? resolve(new File([b], filename, { type: 'image/png' }))
+      : reject(new Error('設計図を画像にできませんでした。'))), 'image/png'))
+}
+
+export async function svgToPngFile(svgEl, filename, width = 1600) {
+  return canvasToPngFile(await svgToCanvas(svgEl, width), filename)
 }

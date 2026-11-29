@@ -3,17 +3,26 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { createFlight } from '../api.js'
 import { PARAMS, SPAR_MATERIALS, defaultDesign, normalizeDesign } from '../design.js'
-import { svgToPngFile } from '../svgToPng.js'
+import { svgToCanvas, svgToPngFile } from '../svgToPng.js'
 import BlueprintDrawing from '../components/BlueprintDrawing.vue'
 import JudgingOverlay from '../components/JudgingOverlay.vue'
+import SketchPad from '../components/SketchPad.vue'
 
 const router = useRouter()
 const DESIGN_KEY = 'birdman.design'
 const NAME_KEY = 'birdman.pilotName'
+const MODE_KEY = 'birdman.designMode'
 
 const design = ref(normalizeDesign(readJson(DESIGN_KEY)))
 const pilotName = ref(readText(NAME_KEY))
 const drawing = ref(null)
+const sketch = ref(null)
+const sketchEmpty = ref(true)
+const mode = ref(readText(MODE_KEY) === 'sketch' ? 'sketch' : 'params') // 'params' | 'sketch'
+const MODES = [
+  { value: 'params', label: '🎚️ スライダーで設計' },
+  { value: 'sketch', label: '✍️ 手描きで設計' },
+]
 const submitting = ref(false)
 const error = ref('')
 const fieldErrors = ref({})
@@ -30,6 +39,10 @@ function save(key, value) {
 
 // 次に来たとき (「改良して再挑戦」) も同じ設計から始められるよう保存する
 watch(design, (d) => save(DESIGN_KEY, JSON.stringify(d)), { deep: true })
+watch(mode, (m) => save(MODE_KEY, m))
+
+// 手描きの下書き用に、スライダーで作った設計図を画像にする
+const blueprintUnderlay = () => svgToCanvas(drawing.value.svg)
 
 const groups = computed(() => {
   const result = {}
@@ -50,7 +63,8 @@ function reset() {
   design.value = { ...defaultDesign(), name: design.value.name }
 }
 
-const canSubmit = computed(() => pilotName.value.trim() && !submitting.value)
+const canSubmit = computed(() =>
+  pilotName.value.trim() && !submitting.value && !(mode.value === 'sketch' && sketchEmpty.value))
 
 async function submit() {
   if (!canSubmit.value) return
@@ -59,7 +73,9 @@ async function submit() {
   fieldErrors.value = {}
   try {
     save(NAME_KEY, pilotName.value.trim())
-    const file = await svgToPngFile(drawing.value.svg, 'design.png')
+    const file = mode.value === 'sketch'
+      ? await sketch.value.toFile()
+      : await svgToPngFile(drawing.value.svg, 'design.png')
     const flight = await createFlight(pilotName.value.trim(), file)
     router.push({ name: 'flight', params: { id: flight.id } })
   } catch (e) {
@@ -74,16 +90,25 @@ async function submit() {
   <div class="mb-4">
     <h1 class="text-2xl font-bold">📐 機体を設計する</h1>
     <p class="mt-1 text-sm text-slate-600">
-      数値を変えると設計図が描き直されます。できた設計図を審査員の Claude が採点し、飛行距離が決まります。
+      スライダーで数値を決めるか、手描きで自由に描いて設計図を作ります。できた設計図を審査員の Claude が採点し、飛行距離が決まります。
     </p>
   </div>
 
-  <section class="overflow-hidden rounded-2xl shadow-sm">
+  <div class="mb-4 inline-flex rounded-xl bg-white p-1 shadow-sm" role="tablist" aria-label="設計のしかた">
+    <button v-for="m in MODES" :key="m.value" type="button" role="tab" :aria-selected="mode === m.value"
+            class="rounded-lg px-4 py-2 text-sm font-bold transition"
+            :class="mode === m.value ? 'bg-lake-600 text-white shadow' : 'text-slate-600 hover:bg-slate-100'"
+            @click="mode = m.value">{{ m.label }}</button>
+  </div>
+
+  <!-- スライダーの図面は、手描きの下書きにも使うので隠すだけにする -->
+  <section v-show="mode === 'params'" class="overflow-hidden rounded-2xl shadow-sm">
     <BlueprintDrawing ref="drawing" :design="design" />
   </section>
+  <SketchPad v-show="mode === 'sketch'" ref="sketch" v-model:empty="sketchEmpty" :underlay-provider="blueprintUnderlay" />
 
   <form class="mt-5 space-y-5" @submit.prevent="submit">
-    <div class="grid gap-5 sm:grid-cols-2">
+    <div v-show="mode === 'params'" class="grid gap-5 sm:grid-cols-2">
       <fieldset class="rounded-2xl bg-white p-5 shadow-sm">
         <legend class="sr-only">機体の基本</legend>
         <h2 class="mb-3 font-bold">機体</h2>
@@ -125,7 +150,7 @@ async function submit() {
                class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-lake-500 focus:outline-none focus:ring-2 focus:ring-lake-100" />
         <p v-if="fieldErrors.pilot_name" class="mt-1 text-sm text-red-600">{{ fieldErrors.pilot_name }}</p>
       </div>
-      <button type="button" class="rounded-xl px-4 py-3 text-sm font-bold text-slate-600 hover:bg-slate-100" @click="reset">
+      <button v-if="mode === 'params'" type="button" class="rounded-xl px-4 py-3 text-sm font-bold text-slate-600 hover:bg-slate-100" @click="reset">
         初期値に戻す
       </button>
       <button type="submit" :disabled="!canSubmit"
@@ -133,6 +158,9 @@ async function submit() {
         {{ submitting ? '審査中…' : 'この設計でテイクオフ！' }}
       </button>
     </div>
+    <p v-if="mode === 'sketch' && sketchEmpty" class="text-center text-sm text-slate-500">
+      キャンバスに機体を描くと、テイクオフできるようになります。
+    </p>
     <p v-if="error" class="text-center text-sm text-red-600" role="alert">{{ error }}</p>
   </form>
 

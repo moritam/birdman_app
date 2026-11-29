@@ -240,7 +240,7 @@ const title = computed(() => props.design.name.trim() || '名無し号')
       <line :x1="front.cx" :x2="front.cx" :y1="front.cy" :y2="front.finTop" stroke-width="2" />
       <circle :cx="front.cx" :cy="front.cy + front.podR" :r="front.podR" stroke-width="2" :fill="C.bg" />
       <circle v-if="front.propHalf" :cx="front.cx" :cy="front.cy + front.podR" :r="front.propHalf" :stroke="C.sub" stroke-width="1" stroke-dasharray="4 4" />
-      <text :x="front.right.x + 12" :y="front.right.y + 5" :fill="C.dim" stroke="none" font-size="13">上反角 {{ f(design.dihedral) }}°</text>
+      <text :x="front.left.x - 10" :y="front.left.y + 5" :fill="C.dim" stroke="none" font-size="13" text-anchor="end">上反角 {{ f(design.dihedral) }}°</text>
     </g>
 
     <!-- 諸元表 -->

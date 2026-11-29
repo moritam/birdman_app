@@ -6,6 +6,7 @@
 
 設計図が手元にない人は、アプリの「設計する」画面でスライダー（翼幅・翼弦・尾翼・重心・プロペラなど）を
 動かして作れます。寸法入りの三面図と諸元表が描かれ、その図面が画像として審査に出されます。
+「手描きで設計」に切り替えると、方眼紙にペン・直線・文字で自由に描けます（スライダーの図面を下書きにすることもできます）。
 
 ## 構成
 
@@ -25,6 +26,7 @@ frontend/src/
   views/HomeView.vue     投稿フォームとトップ 5
   views/DesignView.vue   設計画面（スライダーで機体を設計し、図面を PNG にして投稿）
   components/BlueprintDrawing.vue  設計値から三面図と諸元表を SVG で描く
+  components/SketchPad.vue         手描きのキャンバス（ペン・直線・文字・消しゴム、元に戻す、PNG 書き出し）
   design.js              設計パラメータの定義と、翼面積・尾翼容積比などの計算
   views/FlightView.vue   飛行アニメーションと審査結果
   views/RankingView.vue  ランキング
