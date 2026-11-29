@@ -1,0 +1,44 @@
+# Fly.io で公開するための設定 (手順は README の「Fly.io に公開する」)
+#
+# app は世界で一意の名前にする必要がある。fly apps create で作った名前に書き換え、
+# BIRDMAN_PUBLIC_URL も https://<その名前>.fly.dev にそろえる。
+
+app = "birdman-grand-prix"
+primary_region = "nrt" # 東京
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  BIRDMAN_PUBLIC_URL = "https://birdman-grand-prix.fly.dev"
+  # Fly のプロキシが付ける、偽れない接続元 IP (投稿回数の制限に使う)
+  BIRDMAN_CLIENT_IP_HEADER = "Fly-Client-IP"
+  BIRDMAN_RATE_LIMIT = "10"
+  # 審査のモデル。料金を抑えるなら haiku (README の「環境変数」参照)
+  BIRDMAN_JUDGE_MODEL = "opus"
+
+# SQLite と投稿画像を置く、消えないディスク
+[mounts]
+  source = "birdman_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  # アクセスが無いときは止めて料金を抑え、アクセスが来たら自動で起動する
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    grace_period = "15s"
+    interval = "30s"
+    timeout = "5s"
+    method = "GET"
+    path = "/api/health"
+
+[[vm]]
+  # スマホ写真 (最大 15MB) の縮小に余裕を持たせる
+  memory = "512mb"
+  cpu_kind = "shared"
+  cpus = 1

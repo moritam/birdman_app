@@ -102,6 +102,40 @@ docker run -d -p 8000:8000 -v birdman-data:/data \
 - **インスタンスは 1 台**で動かしてください。SQLite と投稿回数の制限（メモリ上で数える）は、複数台に分けることを想定していません。
 - 死活監視には `GET /api/health` を使えます。
 
+### Fly.io に公開する
+
+リポジトリの `fly.toml` に、東京リージョン・消えないディスク・ヘルスチェック込みの設定を用意しています。
+アカウント作成と支払い方法の登録は、ご自身で行ってください。
+
+```sh
+# 1. CLI を入れてログインする (初回はアカウント作成)
+brew install flyctl
+fly auth login
+
+# 2. アプリを作る。名前は世界で一意にする必要がある
+fly apps create <アプリ名>
+#    → fly.toml の app と BIRDMAN_PUBLIC_URL (https://<アプリ名>.fly.dev) を書き換える
+
+# 3. SQLite と投稿画像を置くディスク (1GB) を東京に作る
+fly volumes create birdman_data --region nrt --size 1
+
+# 4. 秘密の値を登録する。API キーは画面やシェルの履歴に出さないよう .env から読み込む
+grep '^ANTHROPIC_API_KEY=' backend/.env | fly secrets import --stage
+TOKEN=$(openssl rand -hex 24); fly secrets set BIRDMAN_ADMIN_TOKEN="$TOKEN" --stage
+echo "$TOKEN"   # 記録の削除に使う。パスワード管理ソフトなどに保管する
+
+# 5. デプロイする (ディスクを使うので 1 台だけで動かす)
+fly deploy --ha=false
+fly open
+```
+
+- アクセスが無いときはマシンが止まり、次のアクセスで数秒かけて起動します（料金を抑えるため）。
+  かかるのは主にディスクと動いている時間の分です。最新の料金は Fly.io の料金ページで確認してください。
+- 審査の API 料金を抑えたいときは、`fly.toml` の `BIRDMAN_JUDGE_MODEL` を `haiku` にします。
+- 投稿回数の制限は、Fly のプロキシが付ける `Fly-Client-IP` で数えます（`BIRDMAN_CLIENT_IP_HEADER`）。
+- ディスクは Fly が毎日スナップショットを取ります（`fly volumes snapshots list <ボリューム ID>`）。
+- 更新するときは、もう一度 `fly deploy --ha=false` を実行します。
+
 ### Docker を使わずに動かす
 
 フロントエンドをビルドすると、FastAPI が `frontend/dist` を一緒に配信します。
