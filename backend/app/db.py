@@ -20,9 +20,18 @@ CREATE TABLE IF NOT EXISTS flights (
     evaluation_json TEXT NOT NULL,
     path_json TEXT NOT NULL,
     image_file TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    image_key TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_flights_distance ON flights (distance_m DESC);
+"""
+
+# 列を足すときは、既存のデータベースにもここで追加する (CREATE TABLE IF NOT EXISTS は既存の表を変えないため)
+MIGRATIONS = [
+    ("image_key", "ALTER TABLE flights ADD COLUMN image_key TEXT"),
+]
+INDEXES = """
+CREATE INDEX IF NOT EXISTS idx_flights_image_key ON flights (image_key);
 """
 
 
@@ -32,6 +41,11 @@ class FlightStore:
         path.parent.mkdir(parents=True, exist_ok=True)
         with self._conn() as conn:
             conn.executescript(SCHEMA)
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(flights)")}
+            for column, sql in MIGRATIONS:
+                if column not in columns:
+                    conn.execute(sql)
+            conn.executescript(INDEXES)
 
     @contextmanager
     def _conn(self):
@@ -44,12 +58,13 @@ class FlightStore:
             conn.close()
 
     def insert(self, *, pilot_name: str, evaluation: dict, distance_m: float,
-               failure: str, wind_ms: float, path: list[dict], image_file: str) -> int:
+               failure: str, wind_ms: float, path: list[dict], image_file: str,
+               image_key: str | None = None) -> int:
         with self._conn() as conn:
             cur = conn.execute(
                 """INSERT INTO flights (pilot_name, design_name, aircraft_type, distance_m,
-                   failure, wind_ms, evaluation_json, path_json, image_file, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   failure, wind_ms, evaluation_json, path_json, image_file, created_at, image_key)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     pilot_name,
                     evaluation.get("design_name", "")[:30] or "名無し号",
@@ -61,9 +76,28 @@ class FlightStore:
                     json.dumps(path),
                     image_file,
                     datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    image_key,
                 ),
             )
             return int(cur.lastrowid)
+
+    def find_evaluation(self, image_key: str) -> dict | None:
+        """同じ画像 (と同じ審査基準) の過去の審査結果。無ければ None。"""
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT evaluation_json FROM flights WHERE image_key = ? ORDER BY id DESC LIMIT 1",
+                (image_key,),
+            ).fetchone()
+        return json.loads(row["evaluation_json"]) if row else None
+
+    def delete(self, flight_id: int) -> str | None:
+        """記録を消し、その画像ファイル名を返す。記録が無ければ None。"""
+        with self._conn() as conn:
+            row = conn.execute("SELECT image_file FROM flights WHERE id = ?", (flight_id,)).fetchone()
+            if row is None:
+                return None
+            conn.execute("DELETE FROM flights WHERE id = ?", (flight_id,))
+        return row["image_file"]
 
     def get(self, flight_id: int) -> dict | None:
         with self._conn() as conn:

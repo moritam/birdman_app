@@ -41,7 +41,8 @@ Claude には距離を直接答えさせず、6 項目（翼面積・アスペ�
 
 - 滑空距離 = 10m × 滑空比（採点の加重平均から 1.5〜25）
 - 人力プロペラ機は、推進機構の点数に応じて巡航距離（最大 40km）が加わる
-- 当日の風（±3 m/s）と運（±10%）で変動する
+- 当日の風（±3 m/s）と運（±10%）で変動する。ただし**同じ画像なら同じ結果**になる（風と運の乱数を画像から決める）。
+  2 回目以降は過去の審査結果を使い回すので、API 料金もかからない。審査の基準を変えたら `judge.py` の `JUDGE_VERSION` を更新する
 - 審査員が予想した失敗（失速・きりもみ・急降下・空中分解）で距離が縮む。構造が 2 点以下だと必ず空中分解する
 - 飛行機の設計図ではない画像は、ほぼ真下に着水する
 
@@ -81,6 +82,28 @@ cd backend && BIRDMAN_FAKE_JUDGE=1 uv run uvicorn app.main:app --reload
 
 ## 本番での起動
 
+### Docker で動かす（おすすめ）
+
+フロントエンドのビルドからサーバーの起動までを 1 つのイメージにまとめています。
+
+```sh
+docker build -t birdman .
+docker run -d -p 8000:8000 -v birdman-data:/data \
+  -e ANTHROPIC_API_KEY=sk-ant-... \
+  -e BIRDMAN_ADMIN_TOKEN=$(openssl rand -hex 24) \
+  -e BIRDMAN_PUBLIC_URL=https://your-domain.example \
+  birdman
+```
+
+公開先を選ぶときの注意:
+
+- **消えないディスクが必要**です。SQLite と投稿画像を `/data` に保存するので、ボリューム（永続ディスク）を `/data` に割り当ててください。
+  再起動のたびにディスクが消える環境（ディスクなしのサーバーレスなど）では、記録がすべて失われます。
+- **インスタンスは 1 台**で動かしてください。SQLite と投稿回数の制限（メモリ上で数える）は、複数台に分けることを想定していません。
+- 死活監視には `GET /api/health` を使えます。
+
+### Docker を使わずに動かす
+
 フロントエンドをビルドすると、FastAPI が `frontend/dist` を一緒に配信します。
 
 ```sh
@@ -105,6 +128,19 @@ uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --forwarded-allow-ips 10.
 `--forwarded-allow-ips '*'` は、アプリにプロキシ経由でしか届かない構成のときだけ使ってください。
 直接届く構成だと、誰でもヘッダーで IP を偽って制限をすり抜けられます。
 
+## 不適切な投稿への対策
+
+投稿された画像・機体名・パイロット名は、誰でも見られるランキングに載ります。
+
+- **画像**: 審査員の Claude が、暴力的・性的・差別的な内容、実在の人物の顔写真、個人情報が写った画像を判定し、投稿を拒否します（記録も画像も残りません）。
+- **パイロット名**: `BIRDMAN_NG_WORDS_FILE` に NG ワードのファイル（UTF-8、1 行 1 語、`#` で始まる行は無視）を指定すると、
+  それを含む名前を拒否します。全角・半角、大文字・小文字、空白や記号の有無の違いはまとめて判定します。NG ワードの一覧はリポジトリに含めていません。
+- **すり抜けた投稿の削除**: `BIRDMAN_ADMIN_TOKEN` を設定すると、運営者が記録を削除できます（画像も消えます）。未設定なら削除 API は無効です。
+
+```sh
+curl -X DELETE -H "Authorization: Bearer $BIRDMAN_ADMIN_TOKEN" https://your-domain.example/api/flights/123
+```
+
 ## 環境変数
 
 | 変数 | 既定値 | 内容 |
@@ -113,6 +149,10 @@ uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --forwarded-allow-ips 10.
 | `BIRDMAN_FAKE_JUDGE` | なし | `1` にすると Claude を呼ばずに Fake 審査を使う |
 | `BIRDMAN_DATA_DIR` | `backend/data` | SQLite と投稿画像の保存先 |
 | `BIRDMAN_RATE_LIMIT` | `10` | IP ごとの 1 時間あたりの投稿上限（`0` で無制限） |
+| `BIRDMAN_ADMIN_TOKEN` | なし | 記録を削除するための運営者用トークン。未設定なら削除 API は無効 |
+| `BIRDMAN_NG_WORDS_FILE` | なし | パイロット名の NG ワードのファイルのパス |
+| `BIRDMAN_PUBLIC_URL` | アクセスされた URL | 公開 URL（例: `https://your-domain.example`）。SNS のプレビュー画像の絶対 URL に使う。プロキシの後ろでは設定する |
+| `FORWARDED_ALLOW_IPS` | `127.0.0.1` | `X-Forwarded-For` を信用するプロキシのアドレス（uvicorn の設定。「リバースプロキシの後ろに置くとき」参照） |
 
 ## API
 
@@ -121,7 +161,12 @@ uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --forwarded-allow-ips 10.
 | `POST` | `/api/flights` | 設計図を投稿して飛行する（multipart: `pilot_name`, `image`）。画像は PNG・JPEG・GIF・WebP、15MB まで（保存前に縮小し、位置情報などを削除） |
 | `GET` | `/api/flights?limit=50` | ランキング（距離の降順、最大 200 件） |
 | `GET` | `/api/flights/{id}` | 飛行記録の詳細（講評・採点・飛行経路・順位を含む） |
+| `DELETE` | `/api/flights/{id}` | 記録の削除（運営者用。`Authorization: Bearer <BIRDMAN_ADMIN_TOKEN>`） |
+| `GET` | `/api/health` | 死活監視用 |
 | `GET` | `/uploads/{file}` | 投稿された設計図の画像 |
+
+飛行記録のページ（`/flights/{id}`）は、SNS でリンクを貼ったときに記録と機体画像がプレビュー表示されるよう、
+サーバーが記録に合わせた OGP タグを埋め込んで返します。
 
 ## テスト
 

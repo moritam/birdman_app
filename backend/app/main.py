@@ -1,37 +1,47 @@
 """鳥人間コンテスト風アプリの API サーバー。
 
-POST /api/flights          設計図を投稿して飛行 (審査 → 距離計算 → 記録)
-GET  /api/flights          ランキング (距離の降順)
-GET  /api/flights/{id}     飛行記録の詳細 (アニメーション用の経路・講評を含む)
-GET  /uploads/{file}       投稿された設計図の画像
+POST   /api/flights          設計図を投稿して飛行 (審査 → 距離計算 → 記録)
+GET    /api/flights          ランキング (距離の降順)
+GET    /api/flights/{id}     飛行記録の詳細 (アニメーション用の経路・講評を含む)
+DELETE /api/flights/{id}     記録の削除 (運営者用。BIRDMAN_ADMIN_TOKEN が必要)
+GET    /api/health           死活監視用
+GET    /uploads/{file}       投稿された設計図の画像
 """
 
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
+import re
+import secrets
 import time
 import uuid
 from collections import defaultdict, deque
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from . import ogp
 from .db import FlightStore
 from .images import CleanImage, InvalidImage, sanitize
-from .judge import Judge, JudgeError, default_judge
+from .judge import JUDGE_VERSION, Judge, JudgeError, default_judge
+from .moderation import contains_ng_word, load_ng_words
 from .physics import simulate
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
+logger = logging.getLogger(__name__)
+
 # スマホ写真がそのまま投稿できる大きさ。Claude に送る前に images.sanitize で縮小する
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 MAX_NAME_LEN = 20
+FLIGHT_PAGE = re.compile(r"flights/(\d+)/?")
 
 
 class RateLimiter:
@@ -55,8 +65,15 @@ class RateLimiter:
         return True
 
 
+def image_key(clean: CleanImage) -> str:
+    """同じ画像・同じ審査基準なら同じになるキー。審査結果の使い回しと、飛行の乱数の種に使う。"""
+    return hashlib.sha256(JUDGE_VERSION.encode() + b"\0" + clean.data).hexdigest()
+
+
 def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
-               rate_limit: int | None = None) -> FastAPI:
+               rate_limit: int | None = None, ng_words: list[str] | None = None,
+               admin_token: str | None = None, public_url: str | None = None,
+               dist_dir: Path | None = None) -> FastAPI:
     data_dir = data_dir or Path(os.environ.get("BIRDMAN_DATA_DIR", BASE_DIR / "data"))
     upload_dir = data_dir / "uploads"
     upload_dir.mkdir(parents=True, exist_ok=True)
@@ -64,6 +81,9 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
     store = FlightStore(data_dir / "birdman.sqlite")
     limiter = RateLimiter(rate_limit if rate_limit is not None
                           else int(os.environ.get("BIRDMAN_RATE_LIMIT", "10")))
+    ng = ng_words if ng_words is not None else load_ng_words(os.environ.get("BIRDMAN_NG_WORDS_FILE"))
+    admin_token = admin_token if admin_token is not None else os.environ.get("BIRDMAN_ADMIN_TOKEN", "")
+    public_url = (public_url if public_url is not None else os.environ.get("BIRDMAN_PUBLIC_URL", "")).rstrip("/")
     judge_instance: Judge | None = judge
 
     def get_judge() -> Judge:
@@ -71,6 +91,10 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
         if judge_instance is None:
             judge_instance = default_judge()
         return judge_instance
+
+    def base_url(request: Request) -> str:
+        # SNS のプレビュー画像は絶対 URL が必要。プロキシの後ろでは BIRDMAN_PUBLIC_URL で指定する
+        return public_url or str(request.base_url).rstrip("/")
 
     app = FastAPI(title="Birdman Contest API")
 
@@ -87,6 +111,8 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
             errors["pilot_name"] = "パイロット名を入力してください。"
         elif len(pilot_name) > MAX_NAME_LEN:
             errors["pilot_name"] = f"パイロット名は {MAX_NAME_LEN} 文字以内にしてください。"
+        elif contains_ng_word(pilot_name, ng):
+            errors["pilot_name"] = "このパイロット名は使えません。別の名前にしてください。"
 
         data = await image.read(MAX_UPLOAD_BYTES + 1) if image else b""
         clean: CleanImage | None = None
@@ -109,15 +135,23 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
                 "error": "投稿が多すぎます。1 時間ほど待ってからもう一度お試しください。"})
 
         assert clean is not None
-        try:
-            # Claude の審査は数十秒かかる同期処理なので、別スレッドで実行して
-            # その間も他のリクエスト (ランキング表示など) に応答できるようにする
-            evaluation = await run_in_threadpool(judge.evaluate, clean.data, clean.media_type)
-        except JudgeError as e:
-            raise HTTPException(status_code=502, detail={"error": str(e)}) from e
+        key = image_key(clean)
+        # 同じ画像は同じ審査結果・同じ飛行にする (運だけを狙った連投を防ぎ、API 料金も節約する)
+        evaluation = store.find_evaluation(key)
+        if evaluation is None:
+            try:
+                # Claude の審査は数十秒かかる同期処理なので、別スレッドで実行して
+                # その間も他のリクエスト (ランキング表示など) に応答できるようにする
+                evaluation = await run_in_threadpool(judge.evaluate, clean.data, clean.media_type)
+            except JudgeError as e:
+                raise HTTPException(status_code=502, detail={"error": str(e)}) from e
 
-        seed = int.from_bytes(hashlib.sha256(clean.data + uuid.uuid4().bytes).digest()[:8], "big")
-        result = simulate(evaluation, seed)
+        if evaluation.get("is_appropriate") is False:
+            logger.info("rejected inappropriate image (key=%s)", key[:12])
+            raise HTTPException(status_code=422, detail={"errors": {
+                "image": "この画像は公開ランキングに載せられないため、投稿できません。"}})
+
+        result = simulate(evaluation, seed=int(key[:16], 16))
 
         image_file = f"{uuid.uuid4().hex}.{clean.ext}"
         (upload_dir / image_file).write_bytes(clean.data)
@@ -130,6 +164,7 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
             wind_ms=result.wind_ms,
             path=result.path,
             image_file=image_file,
+            image_key=key,
         )
         return store.get(flight_id)
 
@@ -144,19 +179,45 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
             raise HTTPException(status_code=404, detail={"error": "記録が見つかりません。"})
         return flight
 
+    @app.delete("/api/flights/{flight_id}", status_code=204, include_in_schema=False)
+    def delete_flight(flight_id: int, authorization: str = Header("")):
+        if not admin_token:
+            raise HTTPException(status_code=404)  # 運営者のトークンが未設定なら機能ごと無効
+        given = authorization.removeprefix("Bearer ").strip()
+        if not secrets.compare_digest(given.encode(), admin_token.encode()):
+            raise HTTPException(status_code=401, detail={"error": "認証に失敗しました。"})
+        image_file = store.delete(flight_id)
+        if image_file is None:
+            raise HTTPException(status_code=404, detail={"error": "記録が見つかりません。"})
+        (upload_dir / image_file).unlink(missing_ok=True)
+        logger.info("flight %d deleted by admin", flight_id)
+        return Response(status_code=204)
+
+    @app.get("/api/health", include_in_schema=False)
+    def health():
+        return {"status": "ok"}
+
     app.mount("/uploads", StaticFiles(directory=upload_dir), name="uploads")
 
     # 本番: ビルド済みのフロントエンドを配信する (SPA なので未知のパスは index.html)
-    dist = BASE_DIR.parent / "frontend" / "dist"
+    dist = dist_dir or BASE_DIR.parent / "frontend" / "dist"
     if dist.is_dir():
         app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
 
         @app.get("/{path:path}", include_in_schema=False)
-        def spa(path: str):
+        def spa(path: str, request: Request):
             target = (dist / path).resolve()
             if path and target.is_file() and target.is_relative_to(dist.resolve()):
                 return FileResponse(target)
-            return FileResponse(dist / "index.html")
+            index_html = (dist / "index.html").read_text(encoding="utf-8")
+            root = base_url(request)
+            page_url = f"{root}/{path}"
+            meta = ogp.site_meta(page_url)
+            if m := FLIGHT_PAGE.fullmatch(path):
+                flight = store.get(int(m.group(1)))
+                if flight:
+                    meta = ogp.flight_meta(flight, page_url, root + flight["image_url"])
+            return HTMLResponse(ogp.render(index_html, meta))
 
     return app
 

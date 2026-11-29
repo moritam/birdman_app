@@ -33,3 +33,30 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t birdman .
+      - name: コンテナを起動して、投稿・記録ページ・データの永続化を確かめる
+        run: |
+          set -eu
+          start() {
+            docker run -d --name birdman -p 8000:8000 -e BIRDMAN_FAKE_JUDGE=1 -v birdman-data:/data birdman
+            for i in $(seq 30); do curl -fs localhost:8000/api/health && return 0; sleep 1; done
+            docker logs birdman; return 1
+          }
+          start
+          # 標準ライブラリだけで小さな PNG を作って投稿する
+          python3 -c "import struct,zlib,sys
+          def chunk(t,d): return struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d))
+          raw=b''.join(b'\x00'+b'\xc8\xdc\xff'*16 for _ in range(12))
+          sys.stdout.buffer.write(b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',16,12,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b''))" > plane.png
+          id=$(curl -fs -F pilot_name=CI -F image=@plane.png localhost:8000/api/flights | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+          curl -fs "localhost:8000/flights/$id" | grep -q 'og:title'
+          curl -fs localhost:8000/design | grep -q '<div id="app">'
+          # コンテナを作り直しても記録が残る
+          docker rm -f birdman
+          start
+          curl -fs "localhost:8000/api/flights/$id" | grep -q '"pilot_name":"CI"'

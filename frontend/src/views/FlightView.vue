@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { FAILURE_LABELS, TYPE_LABELS, formatDistance, getFlight } from '../api.js'
 import FlightCanvas from '../components/FlightCanvas.vue'
+import ShareButtons from '../components/ShareButtons.vue'
 
 const props = defineProps({ id: { type: String, required: true } })
 
@@ -35,6 +36,7 @@ watch(() => props.id, async (id) => {
   landed.value = false
   try {
     flight.value = await getFlight(id)
+    document.title = `${flight.value.design_name} が ${formatDistance(flight.value.distance_m)} 飛行！ | 鳥人間グランプリ`
   } catch (e) {
     error.value = e.message
   }
@@ -82,6 +84,8 @@ function replay() {
             </span>
           </div>
         </div>
+
+        <ShareButtons :flight="flight" />
 
         <div class="grid gap-5 sm:grid-cols-2">
           <div class="rounded-2xl bg-white p-5 shadow-sm">

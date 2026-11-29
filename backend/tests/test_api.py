@@ -105,3 +105,95 @@ def test_large_phone_photo_is_accepted_and_shrunk(client):
     saved = client.get(res.json()["image_url"]).content
     assert len(saved) <= 3_750_000
     assert max(Image.open(io.BytesIO(saved)).size) == 2000
+
+
+class CountingJudge(FakeJudge):
+    def __init__(self, **overrides):
+        self.calls = 0
+        self.overrides = overrides
+
+    def evaluate(self, image, media_type):
+        self.calls += 1
+        return super().evaluate(image, media_type) | self.overrides
+
+
+def test_same_image_reuses_evaluation_and_flies_the_same(tmp_path):
+    judge = CountingJudge()
+    client = TestClient(create_app(data_dir=tmp_path, judge=judge, rate_limit=0))
+    a = post(client, name="一人目").json()
+    b = post(client, name="二人目").json()
+    assert judge.calls == 1  # 2 回目は審査員 (API) を呼ばない
+    assert (a["distance_m"], a["wind_ms"]) == (b["distance_m"], b["wind_ms"])
+    assert a["evaluation"] == b["evaluation"]
+    c = post(client, image=make_png((1, 2, 3))).json()
+    assert judge.calls == 2 and c["evaluation"]["design_name"]
+
+
+def test_inappropriate_image_is_rejected_and_not_saved(tmp_path):
+    client = TestClient(create_app(data_dir=tmp_path, judge=CountingJudge(is_appropriate=False), rate_limit=0))
+    res = post(client)
+    assert res.status_code == 422
+    assert "載せられない" in res.json()["detail"]["errors"]["image"]
+    assert client.get("/api/flights").json() == []
+    assert list((tmp_path / "uploads").iterdir()) == []
+
+
+@pytest.mark.parametrize("name", ["わるいことば", "ワルイコトバ", "わる い ことば", "ｗａｒｕｉ", "WARUI太郎"])
+def test_ng_words_in_pilot_name(tmp_path, name):
+    client = TestClient(create_app(data_dir=tmp_path, judge=FakeJudge(), rate_limit=0,
+                                   ng_words=["わるいことば", "ワルイコトバ", "warui"]))
+    res = post(client, name=name)
+    assert res.status_code == 422
+    assert "使えません" in res.json()["detail"]["errors"]["pilot_name"]
+    assert post(client, name="よいパイロット").status_code == 201
+
+
+def test_admin_delete(tmp_path):
+    client = TestClient(create_app(data_dir=tmp_path, judge=FakeJudge(), rate_limit=0, admin_token="s3cret"))
+    flight = post(client).json()
+    url = f"/api/flights/{flight['id']}"
+    assert client.delete(url).status_code == 401
+    assert client.delete(url, headers={"Authorization": "Bearer wrong"}).status_code == 401
+    assert client.delete(url, headers={"Authorization": "Bearer s3cret"}).status_code == 204
+    assert client.get(url).status_code == 404
+    assert client.get(flight["image_url"]).status_code == 404
+    assert client.delete(url, headers={"Authorization": "Bearer s3cret"}).status_code == 404
+
+
+def test_admin_delete_is_disabled_without_token(client):
+    flight = post(client).json()
+    res = client.delete(f"/api/flights/{flight['id']}", headers={"Authorization": "Bearer "})
+    assert res.status_code == 404
+    assert client.get(f"/api/flights/{flight['id']}").status_code == 200
+
+
+def test_health(client):
+    assert client.get("/api/health").json() == {"status": "ok"}
+
+
+@pytest.fixture
+def spa_client(tmp_path):
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text(
+        "<!doctype html><html><head><title>鳥人間グランプリ</title></head><body></body></html>", encoding="utf-8")
+    return TestClient(create_app(data_dir=tmp_path / "data", judge=FakeJudge(), rate_limit=0,
+                                 dist_dir=dist, public_url="https://birdman.example"))
+
+
+def test_flight_page_has_share_preview(spa_client):
+    flight = post(spa_client, name='<i>"太郎"&</i>').json()
+    html = spa_client.get(f"/flights/{flight['id']}").text
+    assert f'<meta property="og:title" content="{flight["design_name"]} が' in html
+    assert f'<meta property="og:image" content="https://birdman.example{flight["image_url"]}" />' in html
+    assert f'<meta property="og:url" content="https://birdman.example/flights/{flight["id"]}" />' in html
+    assert 'summary_large_image' in html
+    assert '<i>"太郎"&</i>' not in html and "&lt;i&gt;&quot;太郎&quot;&amp;&lt;/i&gt;" in html
+    assert html.count("<title>") == 1
+
+
+def test_other_pages_have_site_preview(spa_client):
+    for path in ["/", "/ranking", "/flights/9999"]:
+        html = spa_client.get(path).text
+        assert '<meta property="og:title" content="鳥人間グランプリ" />' in html
+        assert "og:image" not in html
