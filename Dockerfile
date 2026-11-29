@@ -30,12 +30,14 @@ COPY backend/app ./app
 COPY --from=frontend /app/frontend/dist /app/frontend/dist
 
 RUN useradd --create-home --uid 10001 birdman && mkdir -p /data && chown birdman /data
-USER birdman
+# 起動時に /data の持ち主を直してから、root ではなく birdman で動かす (docker-entrypoint.sh)
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 VOLUME /data
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"
 
-# プロキシの後ろに置くときは FORWARDED_ALLOW_IPS でプロキシのアドレスを指定する (README 参照)
+# プロキシの後ろに置くときは BIRDMAN_CLIENT_IP_HEADER か FORWARDED_ALLOW_IPS を設定する (README 参照)
+ENTRYPOINT ["docker-entrypoint.sh"]
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
