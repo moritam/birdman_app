@@ -15,6 +15,8 @@ const props = defineProps({
   windMs: { type: Number, default: 0 },
   imageUrl: { type: String, required: true },
   glyph: { type: String, default: '' }, // 「文字から設計」の文字。飛んだ跡に雲文字として残す
+  // 並べて飛ばす別の記録 (ゴースト): { path, distance, failure, imageUrl, label }
+  ghost: { type: Object, default: null },
   seed: { type: Number, default: 1 }, // 空中分解の破片の散り方
 })
 const emit = defineEmits(['finished'])
@@ -33,7 +35,7 @@ const script = commentary({ distance: props.distance, failure: props.failure, ai
 const lineIndex = ref(-1)
 const caption = computed(() => script[lineIndex.value] ?? null)
 
-let ctx, W, H, raf, startTime, sprite
+let ctx, W, H, raf, startTime, sprite, ghostSprite
 let lastElapsed = 0
 let splash = []
 // 雲文字: 機体が一定の間隔 (画面上の px) 進むたびに、その位置に文字を残す
@@ -118,6 +120,7 @@ function render(elapsed) {
   }
 
   const size = Math.max(56, Math.min(110, W * 0.14))
+  if (props.ghost) drawGhost(elapsed, waterY, sx, sy, size)
   if (props.glyph && elapsed >= RUNUP_SEC) drawTrail(elapsed, t, pos, sx, sy, pxX, pxY)
 
   // 機体の傾き (経路の傾きから)。失敗の種類ごとに癖を足す
@@ -334,6 +337,41 @@ function drawDebris(elapsed, f, pos, sx, sy, waterY) {
   }
 }
 
+// ゴースト: 別の記録を半透明で同じ時計で飛ばす。画面の外なら端に矢印と距離を出す
+function drawGhost(elapsed, waterY, sx, sy, size) {
+  const g = props.ghost
+  const gp = positionAt(g.path, g.failure, g.distance, elapsed)
+  const x = sx(gp.x), y = sy(gp.y)
+  const margin = size / 2
+  if (x > -margin && x < W + margin) {
+    if (gp.t < 1 && ghostSprite?.complete && ghostSprite.naturalWidth) {
+      const ratio = ghostSprite.naturalHeight / ghostSprite.naturalWidth
+      const w = size * 0.9, h = Math.min(w * ratio, w * 0.9)
+      ctx.globalAlpha = 0.4
+      ctx.drawImage(ghostSprite, x - w / 2, y - h * 0.3 - h / 2, w, h)
+      ctx.globalAlpha = 1
+    }
+    tag(x, Math.min(y + size * 0.45, waterY - 14), `${g.label} ${formatDistance(gp.x)}`, 'center')
+  } else {
+    const right = x >= W + margin
+    const ty = Math.max(70, Math.min(y, waterY - 20))
+    tag(right ? W - 8 : 8, ty, right ? `${g.label} ${formatDistance(gp.x)} ▶` : `◀ ${g.label} ${formatDistance(gp.x)}`, right ? 'right' : 'left')
+  }
+}
+
+function tag(x, y, text, align) {
+  ctx.font = 'bold 12px system-ui, sans-serif'
+  const w = ctx.measureText(text).width + 12
+  const left = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x
+  ctx.fillStyle = 'rgba(13,13,13,0.75)'
+  ctx.fillRect(left, y - 10, w, 20)
+  ctx.fillStyle = 'rgba(237,230,214,0.85)'
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(text, left + 6, y)
+  ctx.textBaseline = 'alphabetic'
+}
+
 function roundRect(x, y, w, h, r) {
   ctx.beginPath()
   ctx.moveTo(x + r, y)
@@ -372,6 +410,7 @@ onMounted(() => {
   resize()
   window.addEventListener('resize', resize)
   sprite = loadImage(props.imageUrl)
+  if (props.ghost) ghostSprite = loadImage(props.ghost.imageUrl)
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   raf = requestAnimationFrame((now) => {
     if (reduce) startTime = now - (RUNUP_SEC + flightSec) * 1000

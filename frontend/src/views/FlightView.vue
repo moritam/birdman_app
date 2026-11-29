@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { FAILURE_LABELS, TYPE_LABELS, formatDistance, getFlight } from '../api.js'
+import { FAILURE_LABELS, TYPE_LABELS, formatDistance, getFlight, getRanking } from '../api.js'
 import FlightCanvas from '../components/FlightCanvas.vue'
 import ShareButtons from '../components/ShareButtons.vue'
 
@@ -11,6 +11,13 @@ const flight = ref(null)
 const error = ref('')
 const landed = ref(false)
 const replayKey = ref(0)
+// ゴースト: ランキングの上位 (自分が 1 位なら 2 位) の機体を並べて飛ばす
+const rival = ref(null)
+const withGhost = ref(false)
+const ghost = computed(() => (withGhost.value && rival.value
+  ? { path: rival.value.path, distance: rival.value.distance_m, failure: rival.value.failure,
+      imageUrl: rival.value.image_url, label: `${rival.value.rank}位` }
+  : null))
 
 const SCORE_LABELS = {
   wing_area: '翼面積',
@@ -34,13 +41,30 @@ watch(() => props.id, async (id) => {
   flight.value = null
   error.value = ''
   landed.value = false
+  rival.value = null
+  withGhost.value = false
   try {
     flight.value = await getFlight(id)
+    loadRival(flight.value)
     document.title = `${flight.value.design_name} が ${formatDistance(flight.value.distance_m)} 飛行！ | 鳥人間グランプリ`
   } catch (e) {
     error.value = e.message
   }
 }, { immediate: true })
+
+async function loadRival(f) {
+  try {
+    const top = (await getRanking(2)).find((r) => r.id !== f.id)
+    if (!top) return
+    const detail = await getFlight(top.id)
+    if (flight.value?.id === f.id) rival.value = { ...detail, rank: top.rank }
+  } catch { /* 比べる相手が取れなくても、自分の飛行は見られる */ }
+}
+
+function toggleGhost() {
+  withGhost.value = !withGhost.value
+  replay()
+}
 
 function replay() {
   landed.value = false
@@ -68,6 +92,7 @@ function replay() {
       :glyph="flight.glyph ?? ''"
       :aircraft-type="flight.aircraft_type"
       :seed="flight.id"
+      :ghost="ghost"
       @finished="landed = true"
     />
 
@@ -127,6 +152,11 @@ function replay() {
         <div class="flex flex-wrap justify-center gap-3">
           <button type="button" @click="replay" class="border-2 border-paper px-4 py-2 font-bold text-paper hover:bg-paper hover:text-ink">
             🔁 もう一度見る
+          </button>
+          <button v-if="rival" type="button" :aria-pressed="withGhost" @click="toggleGhost"
+                  class="border-2 border-paper px-4 py-2 font-bold hover:bg-paper hover:text-ink"
+                  :class="withGhost ? 'bg-paper text-ink' : 'text-paper'">
+            👻 {{ withGhost ? 'ゴーストを消す' : `${rival.rank}位と並べて飛ぶ` }}
           </button>
           <RouterLink to="/design" class="btn-blood px-4 py-2 ">📐 設計を改良する</RouterLink>
           <RouterLink to="/" class="border-2 border-paper px-4 py-2 font-bold text-paper hover:bg-paper hover:text-ink">✈️ 別の機体で挑戦</RouterLink>
