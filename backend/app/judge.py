@@ -132,7 +132,13 @@ class ClaudeJudge:
         text = next((b.text for b in response.content if b.type == "text"), None)
         if text is None:
             raise JudgeError("審査結果を受け取れませんでした。")
-        return json.loads(text)
+        try:
+            evaluation = json.loads(text)
+        except json.JSONDecodeError as e:
+            raise JudgeError("審査結果を読み取れませんでした。もう一度お試しください。") from e
+        if not isinstance(evaluation, dict):
+            raise JudgeError("審査結果を読み取れませんでした。もう一度お試しください。")
+        return evaluation
 
 
 class FakeJudge:

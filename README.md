@@ -102,3 +102,7 @@ cd backend && uv run pytest
 ```
 
 テストは Fake 審査を使うので、API キーがなくても実行でき、料金もかかりません。
+Claude の審査部分 (`ClaudeJudge`) は、API クライアントを差し替えて応答の処理だけを確かめています。
+
+`main` へのプッシュとプルリクエストでは、GitHub Actions がバックエンドのテストとフロントエンドのビルドを実行します
+（`.github/workflows/ci.yml`）。
