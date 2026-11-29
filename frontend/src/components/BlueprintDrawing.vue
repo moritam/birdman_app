@@ -14,6 +14,7 @@ const H = 900
 const C = { bg: '#121212', grid: '#262626', line: '#ede6d6', dim: '#ff4d5e', cg: '#ffd166', sub: '#9a948a' }
 const FONT = "'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Yu Gothic', sans-serif"
 const NOSE = 1.6 // 主翼前縁からパイロットポッド先端まで (m)
+const FIN_LABEL_W = 115 // 「垂直尾翼 2.5 m」のおおよその幅 (px)
 
 const s = computed(() => specs(props.design))
 const f = (v, digits = 1) => v.toFixed(digits)
@@ -101,7 +102,11 @@ const side = computed(() => {
     cgX: X(s.value.cgFromRootLE), cgY: Y(0.45),
     macX1: X(s.value.macLeadingEdge), macX2: X(s.value.macLeadingEdge + s.value.mac),
     propX: X(-NOSE) - 6, propY1: Y(0.3 + d.propDiameter / 2), propY2: Y(0.3 - d.propDiameter / 2), hubY: Y(0.3),
-    finLabelX: X(tl + tc) + 10, finLabelY: Y(d.finHeight / 2),
+    // 右に置くと諸元表 (x=770〜) にかかるときは、垂直尾翼の左に置く
+    ...(X(tl + tc) + 10 + FIN_LABEL_W > 760
+      ? { finLabelX: X(tl) - 8, finLabelAnchor: 'end' }
+      : { finLabelX: X(tl + tc) + 10, finLabelAnchor: 'start' }),
+    finLabelY: Y(d.finHeight / 2),
   }
 })
 
@@ -230,7 +235,7 @@ const title = computed(() => props.design.name.trim() || '名無し号')
         <line :x1="side.cgX" :y1="side.cgY - 7" :x2="side.cgX" :y2="side.cgY + 7" />
       </g>
       <text :x="side.cgX" :y="Math.max(side.Y(0), side.podCy + side.podRy) + 20" :fill="C.cg" stroke="none" font-size="13" text-anchor="middle">CG {{ design.cg }}% MAC</text>
-      <text :x="side.finLabelX" :y="side.finLabelY" :fill="C.dim" stroke="none" font-size="13">垂直尾翼 {{ f(design.finHeight) }} m</text>
+      <text :x="side.finLabelX" :y="side.finLabelY" :text-anchor="side.finLabelAnchor" :fill="C.dim" stroke="none" font-size="13">垂直尾翼 {{ f(design.finHeight) }} m</text>
     </g>
 
     <!-- 正面図 -->
