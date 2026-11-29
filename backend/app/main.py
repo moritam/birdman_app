@@ -1,7 +1,7 @@
 """鳥人間コンテスト風アプリの API サーバー。
 
 POST   /api/flights          設計図を投稿して飛行 (審査 → 距離計算 → 記録)
-GET    /api/flights          ランキング (距離の降順。period=week|month・type・pilot で絞り込める)
+GET    /api/flights          ランキング (距離の降順。period=week|month・type・pilot・glyph で絞り込める)
 GET    /api/flights/{id}     飛行記録の詳細 (アニメーション用の経路・講評を含む)
 GET    /api/flights/{id}/card.png  シェア用のカード画像 (SNS のプレビューに使う)
 DELETE /api/flights/{id}     記録の削除 (運営者用。BIRDMAN_ADMIN_TOKEN が必要)
@@ -32,6 +32,7 @@ from fastapi.staticfiles import StaticFiles
 from . import ogp
 from .card import render_card
 from .db import FlightStore
+from .glyph import is_single_glyph
 from .images import CleanImage, InvalidImage, sanitize
 from .judge import JUDGE_VERSION, Judge, JudgeError, default_judge
 from .moderation import contains_ng_word, load_ng_words
@@ -108,6 +109,7 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
     async def create_flight(
         request: Request,
         pilot_name: str = Form(""),
+        glyph: str = Form(""),
         image: UploadFile | None = File(None),
         judge: Judge = Depends(get_judge),
     ):
@@ -119,6 +121,13 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
             errors["pilot_name"] = f"パイロット名は {MAX_NAME_LEN} 文字以内にしてください。"
         elif contains_ng_word(pilot_name, ng):
             errors["pilot_name"] = "このパイロット名は使えません。別の名前にしてください。"
+
+        # 「文字から設計」の文字。見た目の印に使うだけで、審査や飛行距離には関係しない
+        glyph = glyph.strip()
+        if glyph and not is_single_glyph(glyph):
+            errors["glyph"] = "文字から設計の文字は 1 文字にしてください。"
+        elif glyph and contains_ng_word(glyph, ng):
+            errors["glyph"] = "この文字は使えません。別の文字にしてください。"
 
         data = await image.read(MAX_UPLOAD_BYTES + 1) if image else b""
         clean: CleanImage | None = None
@@ -171,19 +180,20 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
             path=result.path,
             image_file=image_file,
             image_key=key,
+            glyph=glyph or None,
         )
         return store.get(flight_id)
 
     @app.get("/api/flights")
     def ranking(limit: int = 50, period: Literal["all", "week", "month"] = "all",
                 type: Literal["glider", "human_powered_prop", "other"] | None = None,
-                pilot: str | None = None):
+                pilot: str | None = None, glyph: bool = False):
         since = None
         if period != "all":
             days = PERIOD_DAYS[period]
             since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
         return store.ranking(max(1, min(limit, 200)), since=since, aircraft_type=type,
-                             pilot=(pilot or "").strip() or None)
+                             pilot=(pilot or "").strip() or None, glyph_only=glyph)
 
     @app.get("/api/flights/{flight_id}")
     def get_flight(flight_id: int):

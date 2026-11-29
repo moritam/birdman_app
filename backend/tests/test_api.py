@@ -28,8 +28,9 @@ def client(tmp_path):
     return TestClient(create_app(data_dir=tmp_path, judge=FakeJudge(), rate_limit=0))
 
 
-def post(client, name="テスト太郎", image=PNG, filename="plane.png"):
-    return client.post("/api/flights", data={"pilot_name": name},
+def post(client, name="テスト太郎", image=PNG, filename="plane.png", glyph=None):
+    data = {"pilot_name": name} | ({"glyph": glyph} if glyph is not None else {})
+    return client.post("/api/flights", data=data,
                        files={"image": (filename, image, "image/png")})
 
 
@@ -297,3 +298,35 @@ def test_ranking_ties_share_a_rank(tmp_path):
         db.execute("UPDATE flights SET distance_m = 100 WHERE id IN (?, ?)", (a, b))
         db.execute("UPDATE flights SET distance_m = 50 WHERE id = ?", (c,))
     assert [(f["id"], f["rank"]) for f in client.get("/api/flights").json()] == [(a, 1), (b, 1), (c, 3)]
+
+
+def test_glyph_is_saved_and_filters_the_ranking(client):
+    plain = post(client, name="スライダー派").json()
+    glyph = post(client, name="文字派", image=make_png((10, 20, 30)), glyph=" 風 ").json()
+    assert plain["glyph"] is None
+    assert glyph["glyph"] == "風"
+    assert client.get(f"/api/flights/{glyph['id']}").json()["glyph"] == "風"
+
+    ranking = client.get("/api/flights", params={"glyph": "true"}).json()
+    assert [(f["id"], f["glyph"], f["rank"]) for f in ranking] == [(glyph["id"], "風", 1)]
+    assert len(client.get("/api/flights").json()) == 2
+
+
+@pytest.mark.parametrize("glyph", ["風雲", "A B"])
+def test_glyph_must_be_one_character(client, glyph):
+    res = post(client, glyph=glyph)
+    assert res.status_code == 422
+    assert "glyph" in res.json()["detail"]["errors"]
+
+
+def test_ng_word_glyph_is_rejected(tmp_path):
+    client = TestClient(create_app(data_dir=tmp_path, judge=FakeJudge(), rate_limit=0, ng_words=["卍"]))
+    assert "glyph" in post(client, glyph="卍").json()["detail"]["errors"]
+
+
+@pytest.mark.parametrize("glyph", ["風", "👨‍👩‍👧"])  # 絵文字はフォントに無いので判子なしで出る
+def test_share_card_with_glyph(client, glyph):
+    flight = post(client, glyph=glyph).json()
+    res = client.get(f"/api/flights/{flight['id']}/card.png")
+    assert res.status_code == 200
+    assert Image.open(io.BytesIO(res.content)).size == (1200, 630)

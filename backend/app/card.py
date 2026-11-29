@@ -56,6 +56,28 @@ def _spaced(draw: ImageDraw.ImageDraw, xy, text: str, font, fill, spacing: float
         x += draw.textlength(ch, font=font) + spacing
 
 
+def _has_glyph(font: ImageFont.FreeTypeFont, text: str) -> bool:
+    """フォントにその文字の字形があるか (無い文字は豆腐 (□) と同じ形になる)。"""
+    def shape(t: str) -> bytes:
+        mask = font.getmask(t)
+        return bytes(mask) + bytes(mask.size)
+    return shape(text) != shape("\uffff")
+
+
+def _seal(img: Image.Image, char: str, center: tuple[int, int]) -> None:
+    """「文字から設計」の文字を、少し傾けた赤い判子にして押す。フォントに無い文字なら押さない。"""
+    font = _font("display", 72)
+    if not _has_glyph(font, char):
+        return
+    size = 112
+    seal = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    d = ImageDraw.Draw(seal)
+    d.rectangle((4, 4, size - 5, size - 5), fill=BLOOD + (255,), outline=PAPER + (255,), width=4)
+    d.text((size / 2, size / 2), char, font=font, fill=PAPER + (255,), anchor="mm")
+    seal = seal.rotate(-8, resample=Image.BICUBIC, expand=True)
+    img.paste(seal, (center[0] - seal.width // 2, center[1] - seal.height // 2), seal)
+
+
 def render_card(flight: dict, image_path: Path | None) -> bytes:
     img = Image.new("RGB", (W, H), INK)
     draw = ImageDraw.Draw(img)
@@ -75,6 +97,8 @@ def render_card(flight: dict, image_path: Path | None) -> bytes:
                 img.paste(design, (px + (pw - design.width) // 2, py + (ph - design.height) // 2))
         except OSError:
             pass  # 画像が壊れていても、カードは文字だけで出す
+    if flight.get("glyph"):
+        _seal(img, flight["glyph"], (px + pw - 10, py + ph - 10))
 
     # 右: 記録
     x, width = 570, W - 570 - 60

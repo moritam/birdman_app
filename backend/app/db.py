@@ -29,6 +29,7 @@ CREATE INDEX IF NOT EXISTS idx_flights_distance ON flights (distance_m DESC);
 # 列を足すときは、既存のデータベースにもここで追加する (CREATE TABLE IF NOT EXISTS は既存の表を変えないため)
 MIGRATIONS = [
     ("image_key", "ALTER TABLE flights ADD COLUMN image_key TEXT"),
+    ("glyph", "ALTER TABLE flights ADD COLUMN glyph TEXT"),  # 「文字から設計」の文字 (それ以外は NULL)
 ]
 INDEXES = """
 CREATE INDEX IF NOT EXISTS idx_flights_image_key ON flights (image_key);
@@ -60,12 +61,12 @@ class FlightStore:
 
     def insert(self, *, pilot_name: str, evaluation: dict, distance_m: float,
                failure: str, wind_ms: float, path: list[dict], image_file: str,
-               image_key: str | None = None) -> int:
+               image_key: str | None = None, glyph: str | None = None) -> int:
         with self._conn() as conn:
             cur = conn.execute(
                 """INSERT INTO flights (pilot_name, design_name, aircraft_type, distance_m,
-                   failure, wind_ms, evaluation_json, path_json, image_file, created_at, image_key)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   failure, wind_ms, evaluation_json, path_json, image_file, created_at, image_key, glyph)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     pilot_name,
                     evaluation.get("design_name", "")[:30] or "名無し号",
@@ -78,6 +79,7 @@ class FlightStore:
                     image_file,
                     datetime.now(timezone.utc).isoformat(timespec="seconds"),
                     image_key,
+                    glyph,
                 ),
             )
             return int(cur.lastrowid)
@@ -112,8 +114,8 @@ class FlightStore:
         return self._to_dict(row, detail=True) | {"rank": rank, "total": total}
 
     def ranking(self, limit: int, *, since: str | None = None, aircraft_type: str | None = None,
-                pilot: str | None = None) -> list[dict]:
-        """距離の順位表。since (ISO 形式の日時) 以降・機体の種類で絞った中で順位を付ける。
+                pilot: str | None = None, glyph_only: bool = False) -> list[dict]:
+        """距離の順位表。since (ISO 形式の日時) 以降・機体の種類・「文字から設計」で絞った中で順位を付ける。
 
         pilot を指定すると、その順位のまま、そのパイロットの記録だけを返す。
         """
@@ -124,6 +126,8 @@ class FlightStore:
         if aircraft_type:
             where.append("aircraft_type = ?")
             params.append(aircraft_type)
+        if glyph_only:
+            where.append("glyph IS NOT NULL")
         sql = f"""SELECT * FROM (
                       SELECT *, RANK() OVER (ORDER BY distance_m DESC) AS rank
                       FROM flights {"WHERE " + " AND ".join(where) if where else ""}
@@ -146,6 +150,7 @@ class FlightStore:
             "failure": row["failure"],
             "image_url": f"/uploads/{row['image_file']}",
             "created_at": row["created_at"],
+            "glyph": row["glyph"],
         }
         if detail:
             data["wind_ms"] = row["wind_ms"]
