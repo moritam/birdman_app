@@ -68,7 +68,7 @@ def test_get_flight_and_404(client):
     ("あ" * 21, PNG, "pilot_name"),
     ("ok", b"not an image", "image"),
     ("ok", b"\x89PNG\r\n\x1a\n" + b"\x00" * 64, "image"),  # 先頭だけ PNG の偽物
-    ("ok", b"\x89PNG\r\n\x1a\n" + b"\x00" * (5 * 1024 * 1024), "image"),
+    ("ok", b"\x89PNG\r\n\x1a\n" + b"\x00" * (15 * 1024 * 1024), "image"),
 ])
 def test_validation_errors(client, name, image, field):
     res = post(client, name=name, image=image)
@@ -89,3 +89,19 @@ def test_rate_limit(tmp_path):
     assert post(client).status_code == 201
     assert post(client).status_code == 201
     assert post(client).status_code == 429
+
+
+def test_large_phone_photo_is_accepted_and_shrunk(client):
+    # スマホ写真くらいの、5MB を超える JPEG (ランダムな画素で圧縮を効きにくくする)
+    import random
+    side = 3000
+    photo = Image.frombytes("RGB", (side, side), random.Random(1).randbytes(side * side * 3))
+    buf = io.BytesIO()
+    photo.save(buf, "JPEG", quality=95)
+    assert len(buf.getvalue()) > 5 * 1024 * 1024
+
+    res = post(client, image=buf.getvalue(), filename="photo.jpg")
+    assert res.status_code == 201
+    saved = client.get(res.json()["image_url"]).content
+    assert len(saved) <= 3_750_000
+    assert max(Image.open(io.BytesIO(saved)).size) == 2000

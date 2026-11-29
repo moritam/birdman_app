@@ -80,6 +80,23 @@ cd frontend && npm run build
 cd ../backend && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
+### リバースプロキシの後ろに置くとき
+
+投稿回数の制限（`BIRDMAN_RATE_LIMIT`）は接続元 IP ごとに数えます。nginx やクラウドのロードバランサーの後ろに置くと、
+そのままでは全員がプロキシの IP に見え、全員まとめて制限されてしまいます。
+uvicorn に、どのプロキシの `X-Forwarded-For` を信用するかを指定してください。
+
+```sh
+# 同じマシンの nginx から転送する場合 (既定値の 127.0.0.1 のままでよい)
+uv run uvicorn app.main:app --port 8000
+
+# 別ホストのプロキシから転送する場合は、そのアドレスを指定する
+uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --forwarded-allow-ips 10.0.0.0/8
+```
+
+`--forwarded-allow-ips '*'` は、アプリにプロキシ経由でしか届かない構成のときだけ使ってください。
+直接届く構成だと、誰でもヘッダーで IP を偽って制限をすり抜けられます。
+
 ## 環境変数
 
 | 変数 | 既定値 | 内容 |
@@ -93,7 +110,7 @@ cd ../backend && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 | メソッド | パス | 内容 |
 | --- | --- | --- |
-| `POST` | `/api/flights` | 設計図を投稿して飛行する（multipart: `pilot_name`, `image`）。画像は PNG・JPEG・GIF・WebP、5MB まで |
+| `POST` | `/api/flights` | 設計図を投稿して飛行する（multipart: `pilot_name`, `image`）。画像は PNG・JPEG・GIF・WebP、15MB まで（保存前に縮小し、位置情報などを削除） |
 | `GET` | `/api/flights?limit=50` | ランキング（距離の降順、最大 200 件） |
 | `GET` | `/api/flights/{id}` | 飛行記録の詳細（講評・採点・飛行経路・順位を含む） |
 | `GET` | `/uploads/{file}` | 投稿された設計図の画像 |

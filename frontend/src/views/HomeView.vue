@@ -29,8 +29,8 @@ function setFile(f) {
     fieldErrors.value = { ...fieldErrors.value, image: '画像ファイルを選んでください。' }
     return
   }
-  if (f.size > 5 * 1024 * 1024) {
-    fieldErrors.value = { ...fieldErrors.value, image: '画像は 5MB 以下にしてください。' }
+  if (f.size > 15 * 1024 * 1024) {
+    fieldErrors.value = { ...fieldErrors.value, image: '画像は 15MB 以下にしてください。' }
     return
   }
   if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
@@ -90,7 +90,7 @@ onBeforeUnmount(() => { if (previewUrl.value) URL.revokeObjectURL(previewUrl.val
         <span v-else class="px-4 text-sm text-slate-500">
           <span class="block text-4xl" aria-hidden="true">📐</span>
           クリックして画像を選ぶ<br />またはここにドラッグ&amp;ドロップ<br />
-          <span class="text-xs">PNG / JPEG / GIF / WebP・5MB まで</span>
+          <span class="text-xs">PNG / JPEG / GIF / WebP・15MB まで</span>
         </span>
       </label>
       <input id="image" type="file" accept="image/png,image/jpeg,image/gif,image/webp" class="sr-only"

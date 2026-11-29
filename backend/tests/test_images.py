@@ -67,7 +67,7 @@ def test_supported_formats_and_modes(img, fmt, media_type):
 
 
 def test_noisy_png_falls_back_to_jpeg_under_limit():
-    # ランダムな画素の PNG は圧縮が効かず 5MB を超える → JPEG に切り替わる
+    # ランダムな画素の PNG は圧縮が効かず上限を超える → JPEG に切り替わる
     side = 1800
     noisy = Image.frombytes("RGB", (side, side), random.Random(0).randbytes(side * side * 3))
     clean = sanitize(encode(noisy, "PNG", compress_level=1))

@@ -15,7 +15,8 @@ from PIL import Image, ImageOps
 
 MAX_SIDE_PX = 2000
 MAX_PIXELS = 40_000_000  # これを超える画像は開かない (解凍爆弾対策)
-MAX_OUTPUT_BYTES = 5 * 1024 * 1024  # Claude API の画像 1 枚あたりの上限
+# Claude API の画像の上限は 5MB。base64 にすると 4/3 倍になるので、その後も収まる大きさにする
+MAX_OUTPUT_BYTES = 3_750_000
 
 # 入力形式 → (保存形式, media_type, 拡張子)。GIF は 1 フレーム目を PNG にする
 OUTPUT = {
@@ -58,8 +59,14 @@ def sanitize(data: bytes) -> CleanImage:
     img = _to_saveable_mode(img, out_fmt)
     encoded = _encode(img, out_fmt)
     if len(encoded) > MAX_OUTPUT_BYTES:
-        # 写真を PNG で投稿したときなどは JPEG にして容量を抑える
-        encoded = _encode(_flatten(img), "JPEG")
+        # 写真を PNG で投稿したときなどは JPEG にし、収まるまで画質を下げる
+        flat = _flatten(img)
+        for quality in (85, 70, 50):
+            encoded = _encode(flat, "JPEG", quality)
+            if len(encoded) <= MAX_OUTPUT_BYTES:
+                break
+        else:
+            raise InvalidImage("画像を小さくできませんでした。別の画像でお試しください。")
         media_type, ext = "image/jpeg", "jpg"
     return CleanImage(encoded, media_type, ext)
 
@@ -80,10 +87,10 @@ def _to_saveable_mode(img: Image.Image, fmt: str) -> Image.Image:
     return img.convert("RGBA" if _has_alpha(img) else "RGB")
 
 
-def _encode(img: Image.Image, fmt: str) -> bytes:
+def _encode(img: Image.Image, fmt: str, quality: int = 90) -> bytes:
     buf = io.BytesIO()
     # exif / pnginfo を渡さないので、メタデータは書き出されない
-    options = {"JPEG": {"quality": 90}, "WEBP": {"quality": 90}, "PNG": {"optimize": True}}[fmt]
+    options = {"JPEG": {"quality": quality}, "WEBP": {"quality": quality}, "PNG": {"optimize": True}}[fmt]
     img.save(buf, fmt, **options)
     return buf.getvalue()
 

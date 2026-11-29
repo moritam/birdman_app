@@ -29,7 +29,8 @@ from .physics import simulate
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
-MAX_IMAGE_BYTES = 5 * 1024 * 1024  # Claude API の画像 1 枚あたりの上限に合わせる
+# スマホ写真がそのまま投稿できる大きさ。Claude に送る前に images.sanitize で縮小する
+MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 MAX_NAME_LEN = 20
 
 
@@ -87,12 +88,12 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
         elif len(pilot_name) > MAX_NAME_LEN:
             errors["pilot_name"] = f"パイロット名は {MAX_NAME_LEN} 文字以内にしてください。"
 
-        data = await image.read(MAX_IMAGE_BYTES + 1) if image else b""
+        data = await image.read(MAX_UPLOAD_BYTES + 1) if image else b""
         clean: CleanImage | None = None
         if not data:
             errors["image"] = "設計図の画像を選んでください。"
-        elif len(data) > MAX_IMAGE_BYTES:
-            errors["image"] = "画像は 5MB 以下にしてください。"
+        elif len(data) > MAX_UPLOAD_BYTES:
+            errors["image"] = "画像は 15MB 以下にしてください。"
         else:
             try:
                 # 画像のデコードは重いのでイベントループを止めないよう別スレッドで
