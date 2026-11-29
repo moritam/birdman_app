@@ -1,0 +1,22 @@
+[project]
+name = "birdman-backend"
+version = "0.1.0"
+description = "鳥人間コンテスト風アプリの API サーバー"
+requires-python = ">=3.11"
+dependencies = [
+    "anthropic>=0.70",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "python-multipart>=0.0.9",
+    "python-dotenv>=1.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "httpx>=0.27",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

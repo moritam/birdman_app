@@ -1,0 +1,15 @@
+@import "tailwindcss";
+
+@theme {
+  --color-lake-50: #effaff;
+  --color-lake-100: #dbf2fe;
+  --color-lake-500: #0ea5e9;
+  --color-lake-600: #0284c7;
+  --color-lake-700: #0369a1;
+  --color-lake-900: #0c3a5a;
+  --color-sun: #f59e0b;
+}
+
+body {
+  @apply bg-lake-50 text-slate-800 antialiased;
+}

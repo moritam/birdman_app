@@ -1,0 +1,21 @@
+# secrets
+.env
+backend/.env
+
+# local Claude Code settings
+.claude/settings.local.json
+
+# python
+__pycache__/
+.venv/
+.pytest_cache/
+
+# runtime data
+backend/data/
+backend/uploads/
+
+# frontend
+node_modules/
+frontend/dist/
+
+.DS_Store

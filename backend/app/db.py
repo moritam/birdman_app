@@ -1,0 +1,110 @@
+"""SQLite に飛行記録を保存する。"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS flights (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pilot_name TEXT NOT NULL,
+    design_name TEXT NOT NULL,
+    aircraft_type TEXT NOT NULL,
+    distance_m REAL NOT NULL,
+    failure TEXT NOT NULL,
+    wind_ms REAL NOT NULL,
+    evaluation_json TEXT NOT NULL,
+    path_json TEXT NOT NULL,
+    image_file TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_flights_distance ON flights (distance_m DESC);
+"""
+
+
+class FlightStore:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with self._conn() as conn:
+            conn.executescript(SCHEMA)
+
+    @contextmanager
+    def _conn(self):
+        conn = sqlite3.connect(self.path)
+        conn.row_factory = sqlite3.Row
+        try:
+            yield conn
+            conn.commit()
+        finally:
+            conn.close()
+
+    def insert(self, *, pilot_name: str, evaluation: dict, distance_m: float,
+               failure: str, wind_ms: float, path: list[dict], image_file: str) -> int:
+        with self._conn() as conn:
+            cur = conn.execute(
+                """INSERT INTO flights (pilot_name, design_name, aircraft_type, distance_m,
+                   failure, wind_ms, evaluation_json, path_json, image_file, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    pilot_name,
+                    evaluation.get("design_name", "")[:30] or "名無し号",
+                    evaluation.get("aircraft_type", "other"),
+                    distance_m,
+                    failure,
+                    wind_ms,
+                    json.dumps(evaluation, ensure_ascii=False),
+                    json.dumps(path),
+                    image_file,
+                    datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                ),
+            )
+            return int(cur.lastrowid)
+
+    def get(self, flight_id: int) -> dict | None:
+        with self._conn() as conn:
+            row = conn.execute("SELECT * FROM flights WHERE id = ?", (flight_id,)).fetchone()
+            if row is None:
+                return None
+            rank = conn.execute(
+                "SELECT COUNT(*) FROM flights WHERE distance_m > ?", (row["distance_m"],)
+            ).fetchone()[0] + 1
+            total = conn.execute("SELECT COUNT(*) FROM flights").fetchone()[0]
+        return self._to_dict(row, detail=True) | {"rank": rank, "total": total}
+
+    def ranking(self, limit: int) -> list[dict]:
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM flights ORDER BY distance_m DESC, id ASC LIMIT ?", (limit,)
+            ).fetchall()
+        result = []
+        for i, row in enumerate(rows):
+            # 同じ距離なら同順位
+            if i > 0 and row["distance_m"] == rows[i - 1]["distance_m"]:
+                rank = result[-1]["rank"]
+            else:
+                rank = i + 1
+            result.append(self._to_dict(row, detail=False) | {"rank": rank})
+        return result
+
+    @staticmethod
+    def _to_dict(row: sqlite3.Row, *, detail: bool) -> dict:
+        data = {
+            "id": row["id"],
+            "pilot_name": row["pilot_name"],
+            "design_name": row["design_name"],
+            "aircraft_type": row["aircraft_type"],
+            "distance_m": row["distance_m"],
+            "failure": row["failure"],
+            "image_url": f"/uploads/{row['image_file']}",
+            "created_at": row["created_at"],
+        }
+        if detail:
+            data["wind_ms"] = row["wind_ms"]
+            data["evaluation"] = json.loads(row["evaluation_json"])
+            data["path"] = json.loads(row["path_json"])
+        return data

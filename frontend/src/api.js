@@ -1,0 +1,55 @@
+// FastAPI へのリクエスト。エラーは { message, errors } を持つ Error で投げる。
+
+const cache = new Map() // 投稿直後の結果を詳細画面で再取得しないため
+
+async function request(url, options = {}) {
+  let res
+  try {
+    res = await fetch(url, options)
+  } catch {
+    throw Object.assign(new Error('サーバーに接続できませんでした。'), { errors: {} })
+  }
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    const detail = body.detail ?? {}
+    const message = detail.error ?? (detail.errors ? '入力内容を確認してください。' : 'エラーが発生しました。')
+    throw Object.assign(new Error(message), { status: res.status, errors: detail.errors ?? {} })
+  }
+  return body
+}
+
+export async function createFlight(pilotName, imageFile) {
+  const form = new FormData()
+  form.append('pilot_name', pilotName)
+  form.append('image', imageFile)
+  const flight = await request('/api/flights', { method: 'POST', body: form })
+  cache.set(String(flight.id), flight)
+  return flight
+}
+
+export async function getFlight(id) {
+  return cache.get(String(id)) ?? request(`/api/flights/${id}`)
+}
+
+export function getRanking(limit = 50) {
+  return request(`/api/flights?limit=${limit}`)
+}
+
+export const FAILURE_LABELS = {
+  none: '安定飛行',
+  stall: '失速',
+  spiral: 'きりもみ',
+  nosedive: '急降下',
+  breakup: '空中分解',
+}
+
+export const TYPE_LABELS = {
+  glider: '滑空機',
+  human_powered_prop: '人力プロペラ機',
+  other: 'その他',
+}
+
+export function formatDistance(m) {
+  if (m >= 1000) return `${(m / 1000).toFixed(2)} km`
+  return `${m.toFixed(2)} m`
+}

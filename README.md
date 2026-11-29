@@ -1,0 +1,104 @@
+# 鳥人間グランプリ
+
+機体の設計図（手描きスケッチでも OK）を投稿すると、審査員役の Claude が翼や構造を採点し、
+琵琶湖の高さ 10m のプラットフォームから飛び立ったときの推定飛行距離を計算する Web アプリです。
+飛行の様子はアニメーションで再生され、記録はランキングに残ります。
+
+## 構成
+
+| ディレクトリ | 内容 |
+| --- | --- |
+| `backend/` | FastAPI の API サーバー（Python 3.11+、uv で管理） |
+| `frontend/` | Vue 3 + Vite + Tailwind CSS の SPA |
+
+```
+backend/app/
+  main.py      API のエンドポイント、入力チェック、投稿回数の制限
+  judge.py     設計図の審査（ClaudeJudge: 本番 / FakeJudge: 開発・テスト用）
+  physics.py   採点から飛行距離と飛行経路を計算
+  db.py        SQLite への飛行記録の保存
+frontend/src/
+  views/HomeView.vue     投稿フォームとトップ 5
+  views/FlightView.vue   飛行アニメーションと審査結果
+  views/RankingView.vue  ランキング
+```
+
+### 距離の決まり方
+
+Claude には距離を直接答えさせず、6 項目（翼面積・アスペクト比・構造・重心バランス・安定性・推進機構）を
+0〜10 点で採点させます。距離は `physics.py` がその点数から計算します。
+
+- 滑空距離 = 10m × 滑空比（採点の加重平均から 1.5〜25）
+- 人力プロペラ機は、推進機構の点数に応じて巡航距離（最大 40km）が加わる
+- 当日の風（±3 m/s）と運（±10%）で変動する
+- 審査員が予想した失敗（失速・きりもみ・急降下・空中分解）で距離が縮む。構造が 2 点以下だと必ず空中分解する
+- 飛行機の設計図ではない画像は、ほぼ真下に着水する
+
+## セットアップ
+
+必要なもの: [uv](https://docs.astral.sh/uv/)、Node.js 20.19 以上（Vite 8 の要件）
+
+```sh
+cd backend && uv sync
+cd ../frontend && npm install
+```
+
+Claude で審査するには、`backend/.env` に API キーを書きます（このファイルは git に含めません）。
+
+```sh
+ANTHROPIC_API_KEY=sk-ant-...
+```
+
+## 開発時の起動
+
+ターミナルを 2 つ使います。
+
+```sh
+# API サーバー (http://127.0.0.1:8000)
+cd backend && uv run uvicorn app.main:app --reload
+
+# フロントエンド (http://localhost:5180)。/api と /uploads は 8000 番に転送される
+cd frontend && npm run dev
+```
+
+API キーなしで動かす場合や、API 料金をかけずに試す場合は、Fake 審査を使います。
+画像のハッシュから決まった点数が付きます。
+
+```sh
+cd backend && BIRDMAN_FAKE_JUDGE=1 uv run uvicorn app.main:app --reload
+```
+
+## 本番での起動
+
+フロントエンドをビルドすると、FastAPI が `frontend/dist` を一緒に配信します。
+
+```sh
+cd frontend && npm run build
+cd ../backend && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+
+## 環境変数
+
+| 変数 | 既定値 | 内容 |
+| --- | --- | --- |
+| `ANTHROPIC_API_KEY` | なし | Claude API のキー（Fake 審査では不要） |
+| `BIRDMAN_FAKE_JUDGE` | なし | `1` にすると Claude を呼ばずに Fake 審査を使う |
+| `BIRDMAN_DATA_DIR` | `backend/data` | SQLite と投稿画像の保存先 |
+| `BIRDMAN_RATE_LIMIT` | `10` | IP ごとの 1 時間あたりの投稿上限（`0` で無制限） |
+
+## API
+
+| メソッド | パス | 内容 |
+| --- | --- | --- |
+| `POST` | `/api/flights` | 設計図を投稿して飛行する（multipart: `pilot_name`, `image`）。画像は PNG・JPEG・GIF・WebP、5MB まで |
+| `GET` | `/api/flights?limit=50` | ランキング（距離の降順、最大 200 件） |
+| `GET` | `/api/flights/{id}` | 飛行記録の詳細（講評・採点・飛行経路・順位を含む） |
+| `GET` | `/uploads/{file}` | 投稿された設計図の画像 |
+
+## テスト
+
+```sh
+cd backend && uv run pytest
+```
+
+テストは Fake 審査を使うので、API キーがなくても実行でき、料金もかかりません。
