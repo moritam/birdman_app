@@ -65,9 +65,9 @@ class RateLimiter:
         return True
 
 
-def image_key(clean: CleanImage) -> str:
-    """同じ画像・同じ審査基準なら同じになるキー。審査結果の使い回しと、飛行の乱数の種に使う。"""
-    return hashlib.sha256(JUDGE_VERSION.encode() + b"\0" + clean.data).hexdigest()
+def image_key(clean: CleanImage, judge_version: str = JUDGE_VERSION) -> str:
+    """同じ画像・同じ審査 (基準とモデル) なら同じになるキー。審査結果の使い回しと、飛行の乱数の種に使う。"""
+    return hashlib.sha256(judge_version.encode() + b"\0" + clean.data).hexdigest()
 
 
 def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
@@ -135,7 +135,7 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
                 "error": "投稿が多すぎます。1 時間ほど待ってからもう一度お試しください。"})
 
         assert clean is not None
-        key = image_key(clean)
+        key = image_key(clean, getattr(judge, "version", JUDGE_VERSION))
         # 同じ画像は同じ審査結果・同じ飛行にする (運だけを狙った連投を防ぎ、API 料金も節約する)
         evaluation = store.find_evaluation(key)
         if evaluation is None:

@@ -5,7 +5,7 @@ import anthropic
 import httpx
 import pytest
 
-from app.judge import MODEL, ClaudeJudge, FakeJudge, JudgeError
+from app.judge import JUDGE_VERSION, ClaudeJudge, FakeJudge, JudgeError, default_judge, resolve_model
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
 
@@ -41,7 +41,8 @@ def test_returns_parsed_evaluation_and_sends_image():
     assert ClaudeJudge(client).evaluate(PNG, "image/png") == evaluation
 
     call = client.calls[0]
-    assert call["model"] == MODEL
+    assert call["model"] == "claude-opus-5-5"
+    assert call["fallbacks"] == "default"
     assert call["output_config"]["format"]["type"] == "json_schema"
     image = call["messages"][0]["content"][0]
     assert image["type"] == "image" and image["source"]["media_type"] == "image/png"
@@ -71,3 +72,39 @@ def test_api_errors_become_judge_errors(error, message, caplog):
     with pytest.raises(JudgeError, match=message):
         ClaudeJudge(StubClient(error=error)).evaluate(PNG, "image/png")
     assert "Claude API error" in caplog.text  # 運営者が原因を追えるようにログに残す
+
+
+def test_haiku_is_selectable_and_skips_server_fallback():
+    evaluation = FakeJudge().evaluate(PNG, "image/png")
+    client = StubClient(response(text=json.dumps(evaluation, ensure_ascii=False)))
+
+    judge = ClaudeJudge(client, model="haiku")
+    assert judge.evaluate(PNG, "image/png") == evaluation
+
+    call = client.calls[0]
+    assert call["model"] == "claude-haiku-5-5"
+    # Haiku 5.5 はサーバー側のフォールバックに対応していないので送らない
+    assert "fallbacks" not in call and "betas" not in call
+    assert call["output_config"]["format"]["type"] == "json_schema"
+
+
+@pytest.mark.parametrize("name,model", [
+    (None, "claude-opus-5-5"), ("", "claude-opus-5-5"), ("Haiku", "claude-haiku-5-5"),
+    (" sonnet ", "claude-sonnet-5-5"), ("claude-haiku-5-5", "claude-haiku-5-5"),
+])
+def test_resolve_model(name, model):
+    assert resolve_model(name) == model
+
+
+def test_unknown_model_is_rejected_at_startup(monkeypatch):
+    monkeypatch.delenv("BIRDMAN_FAKE_JUDGE", raising=False)
+    monkeypatch.setenv("BIRDMAN_JUDGE_MODEL", "gpt")
+    with pytest.raises(ValueError, match="haiku"):
+        default_judge()
+
+
+def test_judge_version_differs_by_model():
+    # モデルを切り替えたら、別モデルの審査結果を使い回さない
+    opus = ClaudeJudge(StubClient(), model="opus").version
+    haiku = ClaudeJudge(StubClient(), model="haiku").version
+    assert opus != haiku and opus.startswith(JUDGE_VERSION)

@@ -147,6 +147,7 @@ curl -X DELETE -H "Authorization: Bearer $BIRDMAN_ADMIN_TOKEN" https://your-doma
 | --- | --- | --- |
 | `ANTHROPIC_API_KEY` | なし | Claude API のキー（Fake 審査では不要） |
 | `BIRDMAN_FAKE_JUDGE` | なし | `1` にすると Claude を呼ばずに Fake 審査を使う |
+| `BIRDMAN_JUDGE_MODEL` | `opus` | 審査に使うモデル。`opus` (Opus 5.5・最も丁寧) / `sonnet` (Sonnet 5.5) / `haiku` (Haiku 5.5・最も安い)。Haiku では誤拒否時のサーバー側フォールバックは使われない。切り替えると、同じ画像でも審査し直す |
 | `BIRDMAN_DATA_DIR` | `backend/data` | SQLite と投稿画像の保存先 |
 | `BIRDMAN_RATE_LIMIT` | `10` | IP ごとの 1 時間あたりの投稿上限（`0` で無制限） |
 | `BIRDMAN_ADMIN_TOKEN` | なし | 記録を削除するための運営者用トークン。未設定なら削除 API は無効 |

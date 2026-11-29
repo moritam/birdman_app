@@ -197,3 +197,14 @@ def test_other_pages_have_site_preview(spa_client):
         html = spa_client.get(path).text
         assert '<meta property="og:title" content="鳥人間グランプリ" />' in html
         assert "og:image" not in html
+
+
+def test_switching_judge_model_does_not_reuse_other_models_result(tmp_path):
+    first = CountingJudge()
+    first.version = "v:claude-opus-5-5"
+    post(TestClient(create_app(data_dir=tmp_path, judge=first, rate_limit=0)))
+
+    second = CountingJudge()
+    second.version = "v:claude-haiku-5-5"
+    post(TestClient(create_app(data_dir=tmp_path, judge=second, rate_limit=0)), name="二人目")
+    assert second.calls == 1  # 別モデルなので審査し直す

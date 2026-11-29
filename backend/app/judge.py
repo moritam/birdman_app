@@ -1,6 +1,6 @@
 """設計図の画像を審査する。
 
-- ClaudeJudge: Claude (Opus 5.5) が画像を読んで採点する本番用
+- ClaudeJudge: Claude が画像を読んで採点する本番用 (BIRDMAN_JUDGE_MODEL でモデルを選ぶ。既定は Opus 5.5)
 - FakeJudge:   画像のハッシュから採点を作る開発・テスト用 (API を呼ばない)
 """
 
@@ -17,7 +17,26 @@ import anthropic
 
 logger = logging.getLogger(__name__)
 
-MODEL = "claude-opus-5-5"
+# BIRDMAN_JUDGE_MODEL に書ける名前。料金は Haiku が最も安く、Opus が最も審査が丁寧
+MODELS = {
+    "opus": "claude-opus-5-5",
+    "sonnet": "claude-sonnet-5-5",
+    "haiku": "claude-haiku-5-5",
+}
+DEFAULT_MODEL = "opus"
+# 安全分類器に誤って拒否されたとき、サーバー側で別モデルに切り替えて再実行できるモデル
+# (Haiku 5.5 はこの機能に対応していない)
+SERVER_FALLBACK_MODELS = {"claude-opus-5-5", "claude-sonnet-5-5"}
+
+
+def resolve_model(name: str | None) -> str:
+    """"haiku" などの短い名前を、API のモデル ID にする。"""
+    key = (name or DEFAULT_MODEL).strip().lower()
+    if key in MODELS:
+        return MODELS[key]
+    if key in MODELS.values():
+        return key
+    raise ValueError(f"BIRDMAN_JUDGE_MODEL には {', '.join(MODELS)} のどれかを指定してください (指定: {name!r})")
 
 # 審査の基準 (プロンプト・スキーマ・モデル) を変えたら更新する。
 # 同じ画像の審査結果を使い回すときのキーに含めるので、古い基準の結果は使われなくなる
@@ -105,26 +124,33 @@ class JudgeError(Exception):
 
 
 class Judge(Protocol):
+    # 審査結果を使い回すときのキーに含める。基準やモデルが違う審査結果は使い回さない
+    version: str
+
     def evaluate(self, image: bytes, media_type: str) -> dict: ...
 
 
 class ClaudeJudge:
-    def __init__(self, client: anthropic.Anthropic | None = None) -> None:
+    def __init__(self, client: anthropic.Anthropic | None = None, model: str | None = None) -> None:
         self.client = client or anthropic.Anthropic()
+        self.model = resolve_model(model)
+        self.version = f"{JUDGE_VERSION}:{self.model}"
 
     def evaluate(self, image: bytes, media_type: str) -> dict:
+        extra = {}
+        if self.model in SERVER_FALLBACK_MODELS:
+            # 安全分類器に誤って拒否されたとき、サーバー側で別モデルに切り替えて再実行する
+            extra = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
         try:
             response = self.client.beta.messages.create(
-                model=MODEL,
+                model=self.model,
                 max_tokens=16000,
                 system=SYSTEM_PROMPT,
                 output_config={
                     "effort": "medium",
                     "format": {"type": "json_schema", "schema": EVALUATION_SCHEMA},
                 },
-                # 安全分類器に誤って拒否されたとき、サーバー側で別モデルに切り替えて再実行する
-                betas=["server-side-fallback-2026-07-01"],
-                fallbacks="default",
+                **extra,
                 messages=[{
                     "role": "user",
                     "content": [
@@ -165,6 +191,8 @@ class ClaudeJudge:
 class FakeJudge:
     """API を呼ばずに画像のハッシュから採点する (開発・テスト用)。"""
 
+    version = f"{JUDGE_VERSION}:fake"
+
     def evaluate(self, image: bytes, media_type: str) -> dict:
         digest = hashlib.sha256(image).digest()
         scores = {k: 2 + digest[i] % 9 for i, k in enumerate(SCORE_KEYS)}
@@ -203,4 +231,4 @@ def _user_message(e: Exception) -> str:
 def default_judge() -> Judge:
     if os.environ.get("BIRDMAN_FAKE_JUDGE") == "1":
         return FakeJudge()
-    return ClaudeJudge()
+    return ClaudeJudge(model=os.environ.get("BIRDMAN_JUDGE_MODEL"))
