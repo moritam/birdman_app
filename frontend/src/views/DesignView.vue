@@ -164,7 +164,7 @@ async function submit() {
         </div>
         <div class="mt-2 flex flex-wrap gap-1.5">
           <button v-for="c in GLYPH_EXAMPLES" :key="c" type="button"
-                  class="h-8 w-8 border border-ink text-base hover:bg-ink hover:text-paper"
+                  class="h-10 w-10 border border-ink text-lg hover:bg-ink hover:text-paper sm:h-8 sm:w-8 sm:text-base"
                   :aria-label="`「${c}」で設計する`" @click="designFromChar(c)">{{ c }}</button>
         </div>
         <p class="mt-2 text-xs text-ink/60">
@@ -206,14 +206,14 @@ async function submit() {
         <label class="block text-sm font-semibold" for="design-name">機体名</label>
         <input id="design-name" v-model="design.name" maxlength="15" placeholder="例: ビワ・ウインド"
                class="mt-1 w-full border-2 border-ink bg-paper px-3 py-2 focus:border-blood focus:outline-none focus:ring-2 focus:ring-paper-dim" />
-        <label class="mt-4 flex cursor-pointer items-center gap-2 text-sm">
-          <input v-model="design.hasProp" type="checkbox" class="h-4 w-4 accent-blood" />
+        <label class="mt-4 flex cursor-pointer items-center gap-2 py-1 text-sm">
+          <input v-model="design.hasProp" type="checkbox" class="h-5 w-5 shrink-0 accent-blood" />
           <span><span class="font-semibold">プロペラを付ける</span>（人力プロペラ機。ペダルで漕いで巡航できる）</span>
         </label>
         <p class="mt-4 text-sm font-semibold">主桁の材料</p>
         <div class="mt-1 space-y-1">
-          <label v-for="(label, key) in SPAR_MATERIALS" :key="key" class="flex cursor-pointer items-center gap-2 text-sm">
-            <input v-model="design.spar" type="radio" name="spar" :value="key" class="h-4 w-4 accent-blood" />
+          <label v-for="(label, key) in SPAR_MATERIALS" :key="key" class="flex cursor-pointer items-center gap-2 py-1.5 text-sm">
+            <input v-model="design.spar" type="radio" name="spar" :value="key" class="h-5 w-5 accent-blood" />
             {{ label }}
           </label>
         </div>
@@ -228,7 +228,7 @@ async function submit() {
             <span class="font-mono text-sm tabular-nums text-ink">{{ display(p) }}</span>
           </div>
           <input :id="`p-${p.key}`" v-model.number="design[p.key]" type="range" :min="p.min" :max="p.max" :step="p.step"
-                 class="mt-1 w-full accent-blood" :aria-describedby="`h-${p.key}`" />
+                 class="slider mt-1 w-full accent-blood" :aria-describedby="`h-${p.key}`" />
           <p :id="`h-${p.key}`" class="text-xs text-ink/60">{{ p.hint }}</p>
         </div>
       </fieldset>

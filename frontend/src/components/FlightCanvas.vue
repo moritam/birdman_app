@@ -447,7 +447,7 @@ onBeforeUnmount(() => {
       </Transition>
     </div>
     <button v-if="!done" type="button" @click="skip"
-            class="absolute bottom-3 right-3 border border-paper/60 bg-ink/60 px-3 py-1 text-xs text-paper hover:bg-ink">
+            class="absolute bottom-3 right-3 border border-paper/60 bg-ink/60 px-3 py-2 text-xs text-paper hover:bg-ink">
       スキップ ⏭
     </button>
   </div>

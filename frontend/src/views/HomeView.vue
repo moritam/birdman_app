@@ -98,7 +98,8 @@ onBeforeUnmount(() => { if (previewUrl.value) URL.revokeObjectURL(previewUrl.val
         <img v-if="previewUrl" :src="previewUrl" alt="選んだ設計図" class="h-full w-full bg-paper object-contain" />
         <span v-else class="px-4 text-sm text-ink/60">
           <span class="block text-4xl" aria-hidden="true">📐</span>
-          クリックして画像を選ぶ<br />またはここにドラッグ&amp;ドロップ<br />
+          <span class="pointer-coarse:hidden">クリックして画像を選ぶ<br />またはここにドラッグ&amp;ドロップ<br /></span>
+          <span class="hidden pointer-coarse:inline">タップして画像を選ぶ<br />(紙に描いて写真を撮っても OK)<br /></span>
           <span class="text-xs">PNG / JPEG / GIF / WebP・15MB まで</span>
         </span>
       </label>
@@ -131,7 +132,7 @@ onBeforeUnmount(() => { if (previewUrl.value) URL.revokeObjectURL(previewUrl.val
   <section class="mt-6 flyer p-4">
     <div class="mb-2 flex items-baseline justify-between">
       <h2 class="font-bold">🏆 トップ 5</h2>
-      <RouterLink to="/ranking" class="text-sm text-blood hover:underline">すべて見る</RouterLink>
+      <RouterLink to="/ranking" class="-my-2 px-2 py-2 text-sm text-blood hover:underline">すべて見る</RouterLink>
     </div>
     <RankingTable :flights="top" />
   </section>

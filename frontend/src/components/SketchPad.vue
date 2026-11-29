@@ -297,7 +297,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
     <div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 flyer p-3" role="toolbar" aria-label="描画ツール">
       <div class="flex gap-1">
         <button v-for="t in TOOLS" :key="t.value" type="button" :aria-pressed="tool === t.value"
-                class="whitespace-nowrap px-2.5 py-1.5 text-sm font-semibold transition"
+                class="whitespace-nowrap px-2 py-2 text-sm font-semibold transition sm:px-2.5 sm:py-1.5"
                 :class="tool === t.value ? 'bg-ink text-paper' : 'text-ink/70 hover:bg-paper-dim'"
                 @click="tool = t.value">
           <span aria-hidden="true">{{ t.icon }}</span> {{ t.label }}
@@ -306,14 +306,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       <div class="flex items-center gap-1.5" :class="{ 'opacity-40': tool === 'eraser' }">
         <button v-for="c in COLORS" :key="c.value" type="button" :aria-label="c.label" :aria-pressed="color === c.value"
                 :disabled="tool === 'eraser'"
-                class="h-7 w-7 rounded-full border-2 transition"
+                class="h-9 w-9 rounded-full border-2 transition sm:h-7 sm:w-7"
                 :class="color === c.value ? 'border-blood ring-2 ring-blood/40' : 'border-paper ring-1 ring-ink/40'"
                 :style="{ background: c.value }" @click="color = c.value" />
       </div>
       <div class="flex gap-1" :class="{ 'opacity-40': tool === 'eraser' || tool === 'text' }">
         <button v-for="w in WIDTHS" :key="w.value" type="button" :aria-pressed="width === w.value"
                 :disabled="tool === 'eraser' || tool === 'text'"
-                class="rounded-lg px-2.5 py-1.5 text-sm transition"
+                class="rounded-lg px-3 py-2 text-sm transition sm:px-2.5 sm:py-1.5"
                 :class="width === w.value ? 'bg-ink text-paper' : 'text-ink/70 hover:bg-paper-dim'"
                 @click="width = w.value">{{ w.label }}</button>
       </div>
@@ -349,11 +349,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
     <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-steel">
       <label v-if="underlayProvider" class="flex cursor-pointer items-center gap-2">
-        <input v-model="useUnderlay" type="checkbox" class="h-4 w-4 accent-blood" />
+        <input v-model="useUnderlay" type="checkbox" class="h-5 w-5 shrink-0 accent-blood" />
         スライダーで作った設計図を下書きにする（下書きも一緒に審査に出されます）
       </label>
       <span v-if="underlayError" class="text-blood">{{ underlayError }}</span>
-      <span>📏 直線: ドラッグで引く ・ 🔤 文字: 置きたい場所をクリック</span>
+      <span class="pointer-coarse:hidden">📏 直線: ドラッグで引く ・ 🔤 文字: 置きたい場所をクリック</span>
+      <span class="hidden pointer-coarse:inline">📏 直線: 指でなぞって引く ・ 🔤 文字: 置きたい場所をタップ</span>
     </div>
   </div>
 </template>

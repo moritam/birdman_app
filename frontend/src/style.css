@@ -60,3 +60,8 @@ body {
     box-shadow: 1px 1px 0 var(--color-ink);
   }
 }
+
+/* 指で操作する端末では、スライダーの触れる範囲を縦に広げる (つまみを掴み損ねないように) */
+@media (pointer: coarse) {
+  .slider { height: 2rem; }
+}

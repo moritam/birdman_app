@@ -76,15 +76,15 @@ const emptyMessage = computed(() => {
     </div>
     <div class="flex flex-wrap items-center gap-2 text-sm">
       <button v-for="t in TYPES" :key="t.value" type="button" :aria-pressed="type === t.value"
-              class="border px-3 py-1 transition"
+              class="border px-3 py-1.5 transition"
               :class="type === t.value ? 'border-paper bg-paper font-bold text-ink' : 'border-paper/40 text-paper/70 hover:border-paper hover:text-paper'"
               @click="setFilter('type', t.value)">{{ t.label }}</button>
       <button type="button" :aria-pressed="glyphOnly"
-              class="border px-3 py-1 transition"
+              class="border px-3 py-1.5 transition"
               :class="glyphOnly ? 'border-blood bg-blood font-bold text-paper' : 'border-paper/40 text-paper/70 hover:border-paper hover:text-paper'"
               @click="setFilter('glyph', glyphOnly ? undefined : '1')">🔤 文字から設計</button>
-      <label v-if="myName" class="ml-auto flex cursor-pointer items-center gap-2 text-paper/80">
-        <input type="checkbox" class="h-4 w-4 accent-blood" :checked="mine"
+      <label v-if="myName" class="ml-auto flex cursor-pointer items-center gap-2 py-1.5 text-paper/80">
+        <input type="checkbox" class="h-5 w-5 accent-blood" :checked="mine"
                @change="setFilter('mine', $event.target.checked ? '1' : undefined)" />
         自分 ({{ myName }}) の記録だけ
       </label>
