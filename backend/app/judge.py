@@ -9,10 +9,13 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import logging
 import os
 from typing import Protocol
 
 import anthropic
+
+logger = logging.getLogger(__name__)
 
 MODEL = "claude-opus-5-5"
 
@@ -115,14 +118,10 @@ class ClaudeJudge:
                     ],
                 }],
             )
-        except anthropic.AuthenticationError as e:
-            raise JudgeError("審査員 (Claude) の API キーが正しく設定されていません。") from e
-        except anthropic.RateLimitError as e:
-            raise JudgeError("審査員が混み合っています。少し待ってからもう一度お試しください。") from e
-        except anthropic.BadRequestError as e:
-            raise JudgeError("この画像は審査できませんでした。別の画像でお試しください。") from e
         except (anthropic.APIStatusError, anthropic.APIConnectionError) as e:
-            raise JudgeError("審査員 (Claude) に接続できませんでした。") from e
+            # 利用者には短い文言だけを返すので、原因 (request_id を含む) は運営者向けにログへ残す
+            logger.warning("Claude API error: %s", e)
+            raise JudgeError(_user_message(e)) from e
 
         if response.stop_reason == "refusal":
             raise JudgeError("この画像は審査を断られました。別の設計図でお試しください。")
@@ -160,6 +159,22 @@ class FakeJudge:
             "weaknesses": ["(デモ審査) 尾翼をもう少し大きく"],
             "judge_comment": "これはデモ審査です。BIRDMAN_FAKE_JUDGE を外すと Claude が本当に審査します。",
         }
+
+
+UNAVAILABLE = "審査員 (Claude) が現在利用できません。時間をおいてもう一度お試しください。"
+
+
+def _user_message(e: Exception) -> str:
+    """API のエラーを、投稿者が次に何をすればよいか分かる文言にする。"""
+    if isinstance(e, anthropic.RateLimitError):
+        return "審査員が混み合っています。少し待ってからもう一度お試しください。"
+    if isinstance(e, (anthropic.AuthenticationError, anthropic.PermissionDeniedError)):
+        return UNAVAILABLE  # API キーの問題。投稿者には直せないので詳細は出さない
+    if isinstance(e, anthropic.BadRequestError):
+        if "credit balance" in str(e).lower():
+            return UNAVAILABLE  # クレジット残高不足。画像を変えても通らない
+        return "この画像は審査できませんでした。別の画像でお試しください。"
+    return "審査員 (Claude) に接続できませんでした。"
 
 
 def default_judge() -> Judge:

@@ -29,9 +29,9 @@ def response(stop_reason="end_turn", text=None):
     return SimpleNamespace(stop_reason=stop_reason, content=content)
 
 
-def api_error(cls, status):
+def api_error(cls, status, message="error"):
     req = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
-    return cls("error", response=httpx.Response(status, request=req), body=None)
+    return cls(message, response=httpx.Response(status, request=req), body=None)
 
 
 def test_returns_parsed_evaluation_and_sends_image():
@@ -60,11 +60,14 @@ def test_unusable_responses_raise_judge_error(stop_reason, text, message):
 
 
 @pytest.mark.parametrize("error,message", [
-    (api_error(anthropic.AuthenticationError, 401), "API キー"),
+    (api_error(anthropic.AuthenticationError, 401), "現在利用できません"),
+    (api_error(anthropic.BadRequestError, 400,
+               "Your credit balance is too low to access the Anthropic API."), "現在利用できません"),
     (api_error(anthropic.RateLimitError, 429), "混み合って"),
     (api_error(anthropic.BadRequestError, 400), "審査できませんでした"),
     (api_error(anthropic.InternalServerError, 500), "接続できませんでした"),
 ])
-def test_api_errors_become_judge_errors(error, message):
+def test_api_errors_become_judge_errors(error, message, caplog):
     with pytest.raises(JudgeError, match=message):
         ClaudeJudge(StubClient(error=error)).evaluate(PNG, "image/png")
+    assert "Claude API error" in caplog.text  # 運営者が原因を追えるようにログに残す
