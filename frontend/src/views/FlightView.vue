@@ -66,6 +66,8 @@ function replay() {
       :wind-ms="flight.wind_ms"
       :image-url="flight.image_url"
       :glyph="flight.glyph ?? ''"
+      :aircraft-type="flight.aircraft_type"
+      :seed="flight.id"
       @finished="landed = true"
     />
 
