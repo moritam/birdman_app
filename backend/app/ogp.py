@@ -43,6 +43,8 @@ def render(index_html: str, meta: dict) -> str:
     if meta.get("image"):
         tags += [
             f'<meta property="og:image" content="{e(meta["image"])}" />',
+            '<meta property="og:image:width" content="1200" />',
+            '<meta property="og:image:height" content="630" />',
             '<meta name="twitter:card" content="summary_large_image" />',
         ]
     else:

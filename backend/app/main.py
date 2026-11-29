@@ -3,6 +3,7 @@
 POST   /api/flights          設計図を投稿して飛行 (審査 → 距離計算 → 記録)
 GET    /api/flights          ランキング (距離の降順)
 GET    /api/flights/{id}     飛行記録の詳細 (アニメーション用の経路・講評を含む)
+GET    /api/flights/{id}/card.png  シェア用のカード画像 (SNS のプレビューに使う)
 DELETE /api/flights/{id}     記録の削除 (運営者用。BIRDMAN_ADMIN_TOKEN が必要)
 GET    /api/health           死活監視用
 GET    /uploads/{file}       投稿された設計図の画像
@@ -27,6 +28,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import ogp
+from .card import render_card
 from .db import FlightStore
 from .images import CleanImage, InvalidImage, sanitize
 from .judge import JUDGE_VERSION, Judge, JudgeError, default_judge
@@ -179,6 +181,16 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
             raise HTTPException(status_code=404, detail={"error": "記録が見つかりません。"})
         return flight
 
+    @app.get("/api/flights/{flight_id}/card.png")
+    def flight_card(flight_id: int):
+        flight = store.get(flight_id)
+        if flight is None:
+            raise HTTPException(status_code=404, detail={"error": "記録が見つかりません。"})
+        image_path = upload_dir / Path(flight["image_url"]).name
+        # 順位は新しい記録で変わるので、長くはキャッシュさせない
+        return Response(render_card(flight, image_path), media_type="image/png",
+                        headers={"Cache-Control": "public, max-age=300"})
+
     @app.delete("/api/flights/{flight_id}", status_code=204, include_in_schema=False)
     def delete_flight(flight_id: int, authorization: str = Header("")):
         if not admin_token:
@@ -216,7 +228,7 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
             if m := FLIGHT_PAGE.fullmatch(path):
                 flight = store.get(int(m.group(1)))
                 if flight:
-                    meta = ogp.flight_meta(flight, page_url, root + flight["image_url"])
+                    meta = ogp.flight_meta(flight, page_url, f"{root}/api/flights/{flight['id']}/card.png")
             return HTMLResponse(ogp.render(index_html, meta))
 
     return app

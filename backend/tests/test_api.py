@@ -185,7 +185,8 @@ def test_flight_page_has_share_preview(spa_client):
     flight = post(spa_client, name='<i>"太郎"&</i>').json()
     html = spa_client.get(f"/flights/{flight['id']}").text
     assert f'<meta property="og:title" content="{flight["design_name"]} が' in html
-    assert f'<meta property="og:image" content="https://birdman.example{flight["image_url"]}" />' in html
+    assert f'<meta property="og:image" content="https://birdman.example/api/flights/{flight["id"]}/card.png" />' in html
+    assert '<meta property="og:image:width" content="1200" />' in html
     assert f'<meta property="og:url" content="https://birdman.example/flights/{flight["id"]}" />' in html
     assert 'summary_large_image' in html
     assert '<i>"太郎"&</i>' not in html and "&lt;i&gt;&quot;太郎&quot;&amp;&lt;/i&gt;" in html
@@ -208,3 +209,33 @@ def test_switching_judge_model_does_not_reuse_other_models_result(tmp_path):
     second.version = "v:claude-haiku-5-5"
     post(TestClient(create_app(data_dir=tmp_path, judge=second, rate_limit=0)), name="二人目")
     assert second.calls == 1  # 別モデルなので審査し直す
+
+
+def test_share_card_is_a_1200x630_png(client):
+    flight = post(client).json()
+    res = client.get(f"/api/flights/{flight['id']}/card.png")
+    assert res.status_code == 200
+    assert res.headers["content-type"] == "image/png"
+    assert "max-age" in res.headers["cache-control"]
+    assert Image.open(io.BytesIO(res.content)).size == (1200, 630)
+
+
+def test_share_card_survives_long_names_and_missing_image(tmp_path):
+    app_client = TestClient(create_app(data_dir=tmp_path, judge=LongNameJudge(),
+                                       rate_limit=0))
+    flight = post(app_client, name="長" * 20).json()
+    for f in (tmp_path / "uploads").iterdir():
+        f.unlink()  # 画像が消えていても文字だけで出せる
+    res = app_client.get(f"/api/flights/{flight['id']}/card.png")
+    assert res.status_code == 200
+    assert Image.open(io.BytesIO(res.content)).size == (1200, 630)
+
+
+def test_share_card_404(client):
+    assert client.get("/api/flights/9999/card.png").status_code == 404
+
+
+class LongNameJudge(FakeJudge):
+    def evaluate(self, image, media_type):
+        return super().evaluate(image, media_type) | {"design_name": "とても長い機体名" * 4 + "🐦"}
+

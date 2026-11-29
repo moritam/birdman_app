@@ -162,11 +162,12 @@ curl -X DELETE -H "Authorization: Bearer $BIRDMAN_ADMIN_TOKEN" https://your-doma
 | `POST` | `/api/flights` | 設計図を投稿して飛行する（multipart: `pilot_name`, `image`）。画像は PNG・JPEG・GIF・WebP、15MB まで（保存前に縮小し、位置情報などを削除） |
 | `GET` | `/api/flights?limit=50` | ランキング（距離の降順、最大 200 件） |
 | `GET` | `/api/flights/{id}` | 飛行記録の詳細（講評・採点・飛行経路・順位を含む） |
+| `GET` | `/api/flights/{id}/card.png` | シェア用のカード画像（1200×630。機体名・距離・順位入り。SNS のプレビューに使う） |
 | `DELETE` | `/api/flights/{id}` | 記録の削除（運営者用。`Authorization: Bearer <BIRDMAN_ADMIN_TOKEN>`） |
 | `GET` | `/api/health` | 死活監視用 |
 | `GET` | `/uploads/{file}` | 投稿された設計図の画像 |
 
-飛行記録のページ（`/flights/{id}`）は、SNS でリンクを貼ったときに記録と機体画像がプレビュー表示されるよう、
+飛行記録のページ（`/flights/{id}`）は、SNS でリンクを貼ったときに記録のカード画像（`card.png`）がプレビュー表示されるよう、
 サーバーが記録に合わせた OGP タグを埋め込んで返します。
 
 ## テスト
@@ -180,3 +181,10 @@ Claude の審査部分 (`ClaudeJudge`) は、API クライアントを差し替�
 
 `main` へのプッシュとプルリクエストでは、GitHub Actions がバックエンドのテストとフロントエンドのビルドを実行します
 （`.github/workflows/ci.yml`）。
+
+## ライセンス表記
+
+シェア用カード画像の描画に、次のフォントを同梱しています（いずれも SIL Open Font License 1.1。全文は `backend/app/fonts/` にあります）。
+
+- [Dela Gothic One](https://github.com/syakuzen/DelaGothic) — Copyright 2020 The Dela Gothic Project Authors
+- [Anton](https://github.com/googlefonts/AntonFont) — Copyright 2020 The Anton Project Authors
