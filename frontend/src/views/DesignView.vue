@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { createFlight } from '../api.js'
 import { PARAMS, SPAR_MATERIALS, defaultDesign, normalizeDesign } from '../design.js'
 import { svgToCanvas, svgToPngFile } from '../svgToPng.js'
+import { designFromGlyph, firstGrapheme, measureGlyph } from '../glyph.js'
 import BlueprintDrawing from '../components/BlueprintDrawing.vue'
 import JudgingOverlay from '../components/JudgingOverlay.vue'
 import SketchPad from '../components/SketchPad.vue'
@@ -18,11 +19,13 @@ const pilotName = ref(readText(NAME_KEY))
 const drawing = ref(null)
 const sketch = ref(null)
 const sketchEmpty = ref(true)
-const mode = ref(readText(MODE_KEY) === 'sketch' ? 'sketch' : 'params') // 'params' | 'sketch'
 const MODES = [
+  { value: 'glyph', label: '🔤 文字から設計' },
   { value: 'params', label: '🎚️ スライダーで設計' },
   { value: 'sketch', label: '✍️ 手描きで設計' },
 ]
+const savedMode = readText(MODE_KEY)
+const mode = ref(MODES.some((m) => m.value === savedMode) ? savedMode : 'params') // 'glyph' | 'params' | 'sketch'
 const submitting = ref(false)
 const error = ref('')
 const fieldErrors = ref({})
@@ -59,6 +62,41 @@ function display(p) {
   return `${v.toFixed(digits)}${p.unit ? ` ${p.unit}` : ''}`
 }
 
+// ---------- 文字から設計 ----------
+const GLYPH_EXAMPLES = ['風', '鳥', '翔', '一', '口', '大', '火', '雷', 'A', '★']
+const glyphInput = ref('')
+const glyphChar = ref('')
+const glyphReasons = ref([])
+const glyphError = ref('')
+const previousDesign = ref(null)
+
+function designFromChar(text) {
+  const char = firstGrapheme(text)
+  glyphError.value = ''
+  if (!char) {
+    glyphError.value = '文字を 1 文字入力してください。'
+    return
+  }
+  const features = measureGlyph(char)
+  if (!features) {
+    glyphError.value = `「${char}」は形が読み取れませんでした。別の文字でお試しください。`
+    return
+  }
+  const { design: next, reasons } = designFromGlyph(char, features)
+  if (!glyphChar.value) previousDesign.value = { ...design.value } // 文字から作る前の設計に戻せるようにする
+  design.value = next
+  glyphInput.value = char
+  glyphChar.value = char
+  glyphReasons.value = reasons
+}
+
+function undoGlyph() {
+  design.value = previousDesign.value
+  previousDesign.value = null
+  glyphChar.value = ''
+  glyphReasons.value = []
+}
+
 function reset() {
   design.value = { ...defaultDesign(), name: design.value.name }
 }
@@ -91,7 +129,7 @@ async function submit() {
     <p class="kicker text-xs text-blood">Garage Works</p>
     <h1 class="page-title mt-1 text-3xl">機体を設計する</h1>
     <p class="mt-2 text-sm text-paper/70">
-      スライダーで数値を決めるか、手描きで自由に描いて設計図を作ります。できた設計図を審査員の Claude が採点し、飛行距離が決まります。
+      好きな文字 1 文字から機体を発想するか、スライダーで数値を決めるか、手描きで自由に描いて設計図を作ります。できた設計図を審査員の Claude が採点し、飛行距離が決まります。
     </p>
   </div>
 
@@ -102,8 +140,50 @@ async function submit() {
             @click="mode = m.value">{{ m.label }}</button>
   </div>
 
+  <!-- 文字から設計: 文字の形を測って、設計の数値に置き換える (src/glyph.js) -->
+  <section v-show="mode === 'glyph'" class="mb-5 flyer p-5">
+    <form class="flex flex-col gap-4 sm:flex-row sm:items-center" @submit.prevent="designFromChar(glyphInput)">
+      <div class="flex h-28 w-28 shrink-0 items-center justify-center self-center border-2 border-ink bg-ink text-7xl leading-none text-paper"
+           aria-hidden="true">{{ glyphChar || '？' }}</div>
+      <div class="flex-1">
+        <label for="glyph" class="block text-sm font-semibold">好きな文字を 1 文字</label>
+        <div class="mt-1 flex gap-2">
+          <input id="glyph" v-model="glyphInput" maxlength="8" autocomplete="off" placeholder="例: 風"
+                 class="w-24 border-2 border-ink bg-paper px-3 py-2 text-center text-2xl focus:border-blood focus:outline-none" />
+          <button type="submit" class="btn-blood px-4 py-2 text-sm">この文字で設計する</button>
+        </div>
+        <div class="mt-2 flex flex-wrap gap-1.5">
+          <button v-for="c in GLYPH_EXAMPLES" :key="c" type="button"
+                  class="h-8 w-8 border border-ink text-base hover:bg-ink hover:text-paper"
+                  :aria-label="`「${c}」で設計する`" @click="designFromChar(c)">{{ c }}</button>
+        </div>
+        <p class="mt-2 text-xs text-ink/60">
+          字の形を測って機体にします。横に広い字は翼が長く、「口」のように囲まれた形があればプロペラ機に。同じ字なら、いつも同じ機体になります。
+        </p>
+        <p v-if="glyphError" class="mt-1 text-sm text-blood" role="alert">{{ glyphError }}</p>
+      </div>
+    </form>
+
+    <div v-if="glyphReasons.length" class="mt-4 border-t-2 border-ink pt-4">
+      <h2 class="kicker text-xs text-blood">Reading the glyph</h2>
+      <ul class="mt-2 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+        <li v-for="r in glyphReasons" :key="r.feature" class="flex gap-2">
+          <span class="text-ink/60">{{ r.feature }}</span><span aria-hidden="true">→</span><span class="font-bold">{{ r.result }}</span>
+        </li>
+      </ul>
+      <div class="mt-3 flex flex-wrap gap-2 text-sm">
+        <button type="button" class="border-2 border-ink px-3 py-1.5 font-bold hover:bg-ink hover:text-paper" @click="mode = 'params'">
+          🎚️ スライダーで微調整する
+        </button>
+        <button v-if="previousDesign" type="button" class="px-3 py-1.5 text-ink/70 hover:bg-paper-dim" @click="undoGlyph">
+          文字から作る前の設計に戻す
+        </button>
+      </div>
+    </div>
+  </section>
+
   <!-- スライダーの図面は、手描きの下書きにも使うので隠すだけにする -->
-  <section v-show="mode === 'params'" class="overflow-hidden rounded-sm">
+  <section v-show="mode !== 'sketch'" class="overflow-hidden rounded-sm">
     <BlueprintDrawing ref="drawing" :design="design" />
   </section>
   <SketchPad v-show="mode === 'sketch'" ref="sketch" v-model:empty="sketchEmpty" :underlay-provider="blueprintUnderlay" />
