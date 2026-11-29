@@ -1,10 +1,21 @@
+import io
+
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from app.judge import FakeJudge, JudgeError
 from app.main import create_app
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+
+
+def make_png(color=(200, 220, 255)) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 48), color).save(buf, "PNG")
+    return buf.getvalue()
+
+
+PNG = make_png()
 
 
 class FailingJudge:
@@ -31,12 +42,14 @@ def test_create_flight_returns_result_with_rank(client):
     assert body["rank"] == 1 and body["total"] == 1
     assert body["path"][0]["y"] == 10.0
     assert body["evaluation"]["judge_comment"]
-    assert client.get(body["image_url"]).content == PNG
+    saved = Image.open(io.BytesIO(client.get(body["image_url"]).content))
+    assert saved.format == "PNG" and saved.size == (64, 48)
+    assert body["image_url"].endswith(".png")
 
 
 def test_ranking_is_sorted_by_distance(client):
     for i in range(5):
-        post(client, name=f"p{i}", image=PNG + bytes([i]) * 10)
+        post(client, name=f"p{i}", image=make_png((i * 40, 100, 200)))
     ranking = client.get("/api/flights").json()
     distances = [f["distance_m"] for f in ranking]
     assert distances == sorted(distances, reverse=True)
@@ -54,6 +67,7 @@ def test_get_flight_and_404(client):
     ("", PNG, "pilot_name"),
     ("あ" * 21, PNG, "pilot_name"),
     ("ok", b"not an image", "image"),
+    ("ok", b"\x89PNG\r\n\x1a\n" + b"\x00" * 64, "image"),  # 先頭だけ PNG の偽物
     ("ok", b"\x89PNG\r\n\x1a\n" + b"\x00" * (5 * 1024 * 1024), "image"),
 ])
 def test_validation_errors(client, name, image, field):

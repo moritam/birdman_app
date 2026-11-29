@@ -14,6 +14,7 @@
 ```
 backend/app/
   main.py      API のエンドポイント、入力チェック、投稿回数の制限
+  images.py    投稿画像の検査と作り直し（位置情報などのメタデータ削除、回転補正、縮小）
   judge.py     設計図の審査（ClaudeJudge: 本番 / FakeJudge: 開発・テスト用）
   physics.py   採点から飛行距離と飛行経路を計算
   db.py        SQLite への飛行記録の保存

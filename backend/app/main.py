@@ -18,9 +18,11 @@ from pathlib import Path
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
+from fastapi.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 
 from .db import FlightStore
+from .images import CleanImage, InvalidImage, sanitize
 from .judge import Judge, JudgeError, default_judge
 from .physics import simulate
 
@@ -29,23 +31,6 @@ load_dotenv(BASE_DIR / ".env")
 
 MAX_IMAGE_BYTES = 5 * 1024 * 1024  # Claude API の画像 1 枚あたりの上限に合わせる
 MAX_NAME_LEN = 20
-
-# 画像の先頭バイト (マジックナンバー) で種類を判定する
-IMAGE_SIGNATURES = [
-    (b"\x89PNG\r\n\x1a\n", "image/png", "png"),
-    (b"\xff\xd8\xff", "image/jpeg", "jpg"),
-    (b"GIF87a", "image/gif", "gif"),
-    (b"GIF89a", "image/gif", "gif"),
-]
-
-
-def detect_image(data: bytes) -> tuple[str, str] | None:
-    for sig, media_type, ext in IMAGE_SIGNATURES:
-        if data.startswith(sig):
-            return media_type, ext
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "image/webp", "webp"
-    return None
 
 
 class RateLimiter:
@@ -103,13 +88,17 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
             errors["pilot_name"] = f"パイロット名は {MAX_NAME_LEN} 文字以内にしてください。"
 
         data = await image.read(MAX_IMAGE_BYTES + 1) if image else b""
-        detected = detect_image(data)
+        clean: CleanImage | None = None
         if not data:
             errors["image"] = "設計図の画像を選んでください。"
         elif len(data) > MAX_IMAGE_BYTES:
             errors["image"] = "画像は 5MB 以下にしてください。"
-        elif detected is None:
-            errors["image"] = "PNG・JPEG・GIF・WebP の画像を選んでください。"
+        else:
+            try:
+                # 画像のデコードは重いのでイベントループを止めないよう別スレッドで
+                clean = await run_in_threadpool(sanitize, data)
+            except InvalidImage as e:
+                errors["image"] = str(e)
         if errors:
             raise HTTPException(status_code=422, detail={"errors": errors})
 
@@ -118,17 +107,19 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
             raise HTTPException(status_code=429, detail={
                 "error": "投稿が多すぎます。1 時間ほど待ってからもう一度お試しください。"})
 
-        media_type, ext = detected  # type: ignore[misc]
+        assert clean is not None
         try:
-            evaluation = judge.evaluate(data, media_type)
+            # Claude の審査は数十秒かかる同期処理なので、別スレッドで実行して
+            # その間も他のリクエスト (ランキング表示など) に応答できるようにする
+            evaluation = await run_in_threadpool(judge.evaluate, clean.data, clean.media_type)
         except JudgeError as e:
             raise HTTPException(status_code=502, detail={"error": str(e)}) from e
 
-        seed = int.from_bytes(hashlib.sha256(data + uuid.uuid4().bytes).digest()[:8], "big")
+        seed = int.from_bytes(hashlib.sha256(clean.data + uuid.uuid4().bytes).digest()[:8], "big")
         result = simulate(evaluation, seed)
 
-        image_file = f"{uuid.uuid4().hex}.{ext}"
-        (upload_dir / image_file).write_bytes(data)
+        image_file = f"{uuid.uuid4().hex}.{clean.ext}"
+        (upload_dir / image_file).write_bytes(clean.data)
 
         flight_id = store.insert(
             pilot_name=pilot_name,
