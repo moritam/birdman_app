@@ -32,6 +32,7 @@ MIGRATIONS = [
 ]
 INDEXES = """
 CREATE INDEX IF NOT EXISTS idx_flights_image_key ON flights (image_key);
+CREATE INDEX IF NOT EXISTS idx_flights_created_at ON flights (created_at);
 """
 
 
@@ -110,20 +111,29 @@ class FlightStore:
             total = conn.execute("SELECT COUNT(*) FROM flights").fetchone()[0]
         return self._to_dict(row, detail=True) | {"rank": rank, "total": total}
 
-    def ranking(self, limit: int) -> list[dict]:
+    def ranking(self, limit: int, *, since: str | None = None, aircraft_type: str | None = None,
+                pilot: str | None = None) -> list[dict]:
+        """距離の順位表。since (ISO 形式の日時) 以降・機体の種類で絞った中で順位を付ける。
+
+        pilot を指定すると、その順位のまま、そのパイロットの記録だけを返す。
+        """
+        where, params = [], []
+        if since:
+            where.append("created_at >= ?")
+            params.append(since)
+        if aircraft_type:
+            where.append("aircraft_type = ?")
+            params.append(aircraft_type)
+        sql = f"""SELECT * FROM (
+                      SELECT *, RANK() OVER (ORDER BY distance_m DESC) AS rank
+                      FROM flights {"WHERE " + " AND ".join(where) if where else ""}
+                  ) {"WHERE pilot_name = ?" if pilot else ""}
+                  ORDER BY distance_m DESC, id ASC LIMIT ?"""
+        params += [pilot] if pilot else []
         with self._conn() as conn:
-            rows = conn.execute(
-                "SELECT * FROM flights ORDER BY distance_m DESC, id ASC LIMIT ?", (limit,)
-            ).fetchall()
-        result = []
-        for i, row in enumerate(rows):
-            # 同じ距離なら同順位
-            if i > 0 and row["distance_m"] == rows[i - 1]["distance_m"]:
-                rank = result[-1]["rank"]
-            else:
-                rank = i + 1
-            result.append(self._to_dict(row, detail=False) | {"rank": rank})
-        return result
+            rows = conn.execute(sql, [*params, limit]).fetchall()
+        # 同じ距離なら同順位 (RANK() がそうなる)
+        return [self._to_dict(row, detail=False) | {"rank": row["rank"]} for row in rows]
 
     @staticmethod
     def _to_dict(row: sqlite3.Row, *, detail: bool) -> dict:

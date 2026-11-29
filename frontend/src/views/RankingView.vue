@@ -1,30 +1,98 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { getRanking } from '../api.js'
 import RankingTable from '../components/RankingTable.vue'
+
+const route = useRoute()
+const router = useRouter()
+
+const PERIODS = [
+  { value: 'all', label: 'すべて', en: 'All Time' },
+  { value: 'month', label: '直近 30 日', en: 'Month' },
+  { value: 'week', label: '直近 7 日', en: 'Week' },
+]
+const TYPES = [
+  { value: 'all', label: 'すべての機体' },
+  { value: 'glider', label: 'グライダー' },
+  { value: 'human_powered_prop', label: 'プロペラ機' },
+]
+
+const myName = (() => {
+  try { return localStorage.getItem('birdman.pilotName') ?? '' } catch { return '' }
+})()
+
+// 絞り込みは URL に持たせる (そのままリンクで共有でき、戻るボタンでも戻れる)
+const pick = (value, list) => (list.some((o) => o.value === value) ? value : 'all')
+const period = computed(() => pick(route.query.period, PERIODS))
+const type = computed(() => pick(route.query.type, TYPES))
+const mine = computed(() => route.query.mine === '1' && !!myName)
+
+function setFilter(key, value) {
+  const query = { ...route.query, [key]: value }
+  if (value === 'all' || value === undefined) delete query[key]
+  router.replace({ query })
+}
 
 const flights = ref([])
 const loading = ref(true)
 const error = ref('')
 
-onMounted(async () => {
+watch([period, type, mine], async () => {
+  loading.value = true
+  error.value = ''
   try {
-    flights.value = await getRanking(100)
+    flights.value = await getRanking(100, {
+      period: period.value, type: type.value, pilot: mine.value ? myName : '',
+    })
   } catch (e) {
     error.value = e.message
   } finally {
     loading.value = false
   }
+}, { immediate: true })
+
+const emptyMessage = computed(() => {
+  if (mine.value) return `パイロット「${myName}」の記録は、この条件ではまだありません。`
+  if (period.value !== 'all' || type.value !== 'all') return 'この条件の記録はまだありません。最初の 1 機になりましょう！'
+  return undefined
 })
 </script>
 
 <template>
   <p class="kicker text-xs text-blood">Distance Chart</p>
   <h1 class="page-title mb-4 mt-1 text-3xl">ランキング</h1>
+
+  <div class="mb-4 space-y-3">
+    <div class="flex flex-wrap gap-2" role="group" aria-label="期間">
+      <button v-for="p in PERIODS" :key="p.value" type="button" :aria-pressed="period === p.value"
+              class="flex flex-col items-center border-2 px-4 py-1.5 leading-none transition"
+              :class="period === p.value ? 'border-blood bg-blood text-paper' : 'border-paper/40 text-paper/70 hover:border-paper hover:text-paper'"
+              @click="setFilter('period', p.value)">
+        <span class="kicker text-sm">{{ p.en }}</span>
+        <span class="mt-1 text-[11px]">{{ p.label }}</span>
+      </button>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 text-sm">
+      <button v-for="t in TYPES" :key="t.value" type="button" :aria-pressed="type === t.value"
+              class="border px-3 py-1 transition"
+              :class="type === t.value ? 'border-paper bg-paper font-bold text-ink' : 'border-paper/40 text-paper/70 hover:border-paper hover:text-paper'"
+              @click="setFilter('type', t.value)">{{ t.label }}</button>
+      <label v-if="myName" class="ml-auto flex cursor-pointer items-center gap-2 text-paper/80">
+        <input type="checkbox" class="h-4 w-4 accent-blood" :checked="mine"
+               @change="setFilter('mine', $event.target.checked ? '1' : undefined)" />
+        自分 ({{ myName }}) の記録だけ
+      </label>
+    </div>
+  </div>
+
   <section class="flyer p-3">
-    <p v-if="loading" class="py-8 text-center text-ink/60">読み込み中…</p>
+    <p v-if="loading && !flights.length" class="py-8 text-center text-ink/60">読み込み中…</p>
     <p v-else-if="error" class="py-8 text-center text-blood">{{ error }}</p>
-    <RankingTable v-else :flights="flights" />
+    <RankingTable v-else :flights="flights" :empty-message="emptyMessage" :class="{ 'opacity-50': loading }" />
   </section>
-  <p class="mt-4 text-xs text-steel">記録をタップすると、そのフライトをもう一度見られます。</p>
+  <p class="mt-4 text-xs text-steel">
+    記録をタップすると、そのフライトをもう一度見られます。
+    <template v-if="mine">順位は、選んだ期間・機体の中での順位です。</template>
+  </p>
 </template>

@@ -160,7 +160,7 @@ curl -X DELETE -H "Authorization: Bearer $BIRDMAN_ADMIN_TOKEN" https://your-doma
 | メソッド | パス | 内容 |
 | --- | --- | --- |
 | `POST` | `/api/flights` | 設計図を投稿して飛行する（multipart: `pilot_name`, `image`）。画像は PNG・JPEG・GIF・WebP、15MB まで（保存前に縮小し、位置情報などを削除） |
-| `GET` | `/api/flights?limit=50` | ランキング（距離の降順、最大 200 件） |
+| `GET` | `/api/flights?limit=50` | ランキング（距離の降順、最大 200 件）。`period=week\|month`（直近 7 日・30 日）、`type=glider\|human_powered_prop`、`pilot=<名前>` で絞り込める。順位は期間・種類で絞った中での順位で、`pilot` はその順位のまま本人の記録だけを返す |
 | `GET` | `/api/flights/{id}` | 飛行記録の詳細（講評・採点・飛行経路・順位を含む） |
 | `GET` | `/api/flights/{id}/card.png` | シェア用のカード画像（1200×630。機体名・距離・順位入り。SNS のプレビューに使う） |
 | `DELETE` | `/api/flights/{id}` | 記録の削除（運営者用。`Authorization: Bearer <BIRDMAN_ADMIN_TOKEN>`） |

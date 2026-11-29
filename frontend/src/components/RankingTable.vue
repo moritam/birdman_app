@@ -5,6 +5,7 @@ import { formatDistance, FAILURE_LABELS } from '../api.js'
 defineProps({
   flights: { type: Array, required: true },
   highlightId: { type: Number, default: null },
+  emptyMessage: { type: String, default: undefined },
 })
 
 const medal = (rank) => ({ 1: '🥇', 2: '🥈', 3: '🥉' })[rank] ?? rank
@@ -12,7 +13,7 @@ const medal = (rank) => ({ 1: '🥇', 2: '🥈', 3: '🥉' })[rank] ?? rank
 
 <template>
   <p v-if="flights.length === 0" class="py-8 text-center text-ink/60">
-    まだ記録がありません。最初のフライトに挑戦しましょう！
+    {{ emptyMessage ?? 'まだ記録がありません。最初のフライトに挑戦しましょう！' }}
   </p>
   <ol v-else class="divide-y divide-ink/15">
     <li v-for="f in flights" :key="f.id">

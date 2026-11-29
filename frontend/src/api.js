@@ -31,8 +31,11 @@ export async function getFlight(id) {
   return cache.get(String(id)) ?? request(`/api/flights/${id}`)
 }
 
-export function getRanking(limit = 50) {
-  return request(`/api/flights?limit=${limit}`)
+// filters: { period: 'all' | 'week' | 'month', type: 'glider' | 'human_powered_prop', pilot }
+export function getRanking(limit = 50, filters = {}) {
+  const params = new URLSearchParams({ limit })
+  for (const [k, v] of Object.entries(filters)) if (v && v !== 'all') params.set(k, v)
+  return request(`/api/flights?${params}`)
 }
 
 export const FAILURE_LABELS = {

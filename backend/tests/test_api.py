@@ -239,3 +239,61 @@ class LongNameJudge(FakeJudge):
     def evaluate(self, image, media_type):
         return super().evaluate(image, media_type) | {"design_name": "とても長い機体名" * 4 + "🐦"}
 
+
+class TypedJudge(FakeJudge):
+    """画像の色で機体の種類と採点を決める (ランキングの絞り込みのテスト用)。"""
+
+    def evaluate(self, image, media_type):
+        ev = super().evaluate(image, media_type)
+        return ev | {"aircraft_type": "glider", "scores": {k: 8 for k in ev["scores"]} | {"propulsion": 0},
+                     "predicted_failure": "none"}
+
+
+def test_ranking_filters_by_period_type_and_pilot(tmp_path):
+    import sqlite3
+    client = TestClient(create_app(data_dir=tmp_path, judge=FakeJudge(), rate_limit=0))
+    ids = [post(client, name=n, image=make_png((i * 50, 90, 160))).json()["id"]
+           for i, n in enumerate(["古参", "新人", "新人", "常連"])]
+    # 1 件目を 40 日前、2 件目を 10 日前の記録にする
+    with sqlite3.connect(tmp_path / "birdman.sqlite") as db:
+        db.execute("UPDATE flights SET created_at = '2000-01-01T00:00:00+00:00' WHERE id = ?", (ids[0],))
+        db.execute("UPDATE flights SET created_at = datetime('now', '-10 days') || '+00:00' WHERE id = ?", (ids[1],))
+        db.execute("UPDATE flights SET aircraft_type = 'glider'")
+        db.execute("UPDATE flights SET aircraft_type = 'human_powered_prop' WHERE id = ?", (ids[3],))
+
+    def got(**params):
+        return client.get("/api/flights", params=params).json()
+
+    assert {f["id"] for f in got()} == set(ids)
+    assert {f["id"] for f in got(period="month")} == set(ids[1:])
+    assert {f["id"] for f in got(period="week")} == set(ids[2:])
+    assert [f["id"] for f in got(type="human_powered_prop")] == [ids[3]]
+    assert ids[3] not in {f["id"] for f in got(type="glider")}
+
+    for params in [{}, {"period": "week"}, {"type": "glider"}]:
+        ranking = got(**params)
+        # 絞り込んだ中で 1 位から付く
+        assert ranking[0]["rank"] == 1
+
+    # 自分の記録: 全体の中の順位のまま、そのパイロットの記録だけ
+    overall = {f["id"]: f["rank"] for f in got()}
+    mine = got(pilot=" 新人 ")
+    assert {f["id"] for f in mine} == {ids[1], ids[2]}
+    assert all(f["rank"] == overall[f["id"]] for f in mine)
+
+
+def test_ranking_rejects_unknown_period_and_type(client):
+    assert client.get("/api/flights", params={"period": "year"}).status_code == 422
+    assert client.get("/api/flights", params={"type": "rocket"}).status_code == 422
+
+
+def test_ranking_ties_share_a_rank(tmp_path):
+    client = TestClient(create_app(data_dir=tmp_path, judge=TypedJudge(), rate_limit=0))
+    import sqlite3
+    a = post(client, name="a", image=make_png((1, 1, 1))).json()["id"]
+    b = post(client, name="b", image=make_png((2, 2, 2))).json()["id"]
+    c = post(client, name="c", image=make_png((3, 3, 3))).json()["id"]
+    with sqlite3.connect(tmp_path / "birdman.sqlite") as db:
+        db.execute("UPDATE flights SET distance_m = 100 WHERE id IN (?, ?)", (a, b))
+        db.execute("UPDATE flights SET distance_m = 50 WHERE id = ?", (c,))
+    assert [(f["id"], f["rank"]) for f in client.get("/api/flights").json()] == [(a, 1), (b, 1), (c, 3)]

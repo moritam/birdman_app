@@ -1,7 +1,7 @@
 """鳥人間コンテスト風アプリの API サーバー。
 
 POST   /api/flights          設計図を投稿して飛行 (審査 → 距離計算 → 記録)
-GET    /api/flights          ランキング (距離の降順)
+GET    /api/flights          ランキング (距離の降順。period=week|month・type・pilot で絞り込める)
 GET    /api/flights/{id}     飛行記録の詳細 (アニメーション用の経路・講評を含む)
 GET    /api/flights/{id}/card.png  シェア用のカード画像 (SNS のプレビューに使う)
 DELETE /api/flights/{id}     記録の削除 (運営者用。BIRDMAN_ADMIN_TOKEN が必要)
@@ -19,7 +19,9 @@ import secrets
 import time
 import uuid
 from collections import defaultdict, deque
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Literal
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
@@ -44,6 +46,8 @@ logger = logging.getLogger(__name__)
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 MAX_NAME_LEN = 20
 FLIGHT_PAGE = re.compile(r"flights/(\d+)/?")
+# ランキングの期間 (直近の日数)
+PERIOD_DAYS = {"week": 7, "month": 30}
 
 
 class RateLimiter:
@@ -171,8 +175,15 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
         return store.get(flight_id)
 
     @app.get("/api/flights")
-    def ranking(limit: int = 50):
-        return store.ranking(max(1, min(limit, 200)))
+    def ranking(limit: int = 50, period: Literal["all", "week", "month"] = "all",
+                type: Literal["glider", "human_powered_prop", "other"] | None = None,
+                pilot: str | None = None):
+        since = None
+        if period != "all":
+            days = PERIOD_DAYS[period]
+            since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
+        return store.ranking(max(1, min(limit, 200)), since=since, aircraft_type=type,
+                             pilot=(pilot or "").strip() or None)
 
     @app.get("/api/flights/{flight_id}")
     def get_flight(flight_id: int):
