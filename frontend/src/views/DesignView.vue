@@ -21,9 +21,9 @@ const drawing = ref(null)
 const sketch = ref(null)
 const sketchEmpty = ref(true)
 const MODES = [
-  { value: 'glyph', label: '🔤 文字から設計' },
-  { value: 'params', label: '🎚️ スライダーで設計' },
-  { value: 'sketch', label: '✍️ 手描きで設計' },
+  { value: 'glyph', label: '🔤 文字から設計', short: '🔤 文字から' },
+  { value: 'params', label: '🎚️ スライダーで設計', short: '🎚️ スライダー' },
+  { value: 'sketch', label: '✍️ 手描きで設計', short: '✍️ 手描き' },
 ]
 const savedMode = readText(MODE_KEY)
 const mode = ref(MODES.some((m) => m.value === savedMode) ? savedMode : 'params') // 'glyph' | 'params' | 'sketch'
@@ -141,11 +141,13 @@ async function submit() {
     </p>
   </div>
 
-  <div class="mb-4 inline-flex flyer p-1" role="tablist" aria-label="設計のしかた">
+  <div class="mb-4 grid grid-cols-3 flyer p-1 sm:inline-flex" role="tablist" aria-label="設計のしかた">
     <button v-for="m in MODES" :key="m.value" type="button" role="tab" :aria-selected="mode === m.value"
-            class="rounded-lg px-4 py-2 text-sm font-bold transition"
+            class="whitespace-nowrap rounded-lg px-1 py-2.5 text-[13px] font-bold transition sm:px-4 sm:py-2 sm:text-sm"
             :class="mode === m.value ? 'bg-ink text-paper' : 'text-ink/60 hover:bg-paper-dim'"
-            @click="mode = m.value">{{ m.label }}</button>
+            :aria-label="m.label" @click="mode = m.value">
+      <span class="sm:hidden">{{ m.short }}</span><span class="max-sm:hidden">{{ m.label }}</span>
+    </button>
   </div>
 
   <!-- 文字から設計: 文字の形を測って、設計の数値に置き換える (src/glyph.js) -->
@@ -175,8 +177,8 @@ async function submit() {
     <div v-if="glyphReasons.length" class="mt-4 border-t-2 border-ink pt-4">
       <h2 class="kicker text-xs text-blood">Reading the glyph</h2>
       <ul class="mt-2 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-        <li v-for="r in glyphReasons" :key="r.feature" class="flex gap-2">
-          <span class="text-ink/60">{{ r.feature }}</span><span aria-hidden="true">→</span><span class="font-bold">{{ r.result }}</span>
+        <li v-for="r in glyphReasons" :key="r.feature" class="flex flex-wrap gap-x-2">
+          <span class="whitespace-nowrap text-ink/60">{{ r.feature }} <span aria-hidden="true">→</span></span><span class="font-bold">{{ r.result }}</span>
         </li>
       </ul>
       <div class="mt-3 flex flex-wrap gap-2 text-sm">

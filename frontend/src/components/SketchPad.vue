@@ -156,7 +156,7 @@ function onPointerDown(e) {
   if (tool.value === 'text') {
     e.preventDefault()
     const r = inkCanvas.value.getBoundingClientRect()
-    pendingText.value = { x: p[0], y: p[1], cssX: e.clientX - r.left, cssY: e.clientY - r.top, value: '' }
+    pendingText.value = { x: p[0], y: p[1], cssX: Math.max(0, Math.min(e.clientX - r.left, r.width - 228)), cssY: e.clientY - r.top, value: '' }
     nextTick(() => textInput.value?.focus())
     return
   }
@@ -297,7 +297,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
     <div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 flyer p-3" role="toolbar" aria-label="描画ツール">
       <div class="flex gap-1">
         <button v-for="t in TOOLS" :key="t.value" type="button" :aria-pressed="tool === t.value"
-                class="px-2.5 py-1.5 text-sm font-semibold transition"
+                class="whitespace-nowrap px-2.5 py-1.5 text-sm font-semibold transition"
                 :class="tool === t.value ? 'bg-ink text-paper' : 'text-ink/70 hover:bg-paper-dim'"
                 @click="tool = t.value">
           <span aria-hidden="true">{{ t.icon }}</span> {{ t.label }}
@@ -338,7 +338,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
               @pointerup="onPointerUp" @pointercancel="onPointerUp" />
       <input v-if="pendingText" ref="textInput" v-model="pendingText.value" maxlength="40"
              placeholder="文字を入力して Enter"
-             class="absolute w-56 -translate-y-1/2 rounded border border-blood bg-paper/95 px-2 py-1 text-sm shadow focus:outline-none"
+             class="absolute w-56 max-w-full -translate-y-1/2 rounded border border-blood bg-paper/95 px-2 py-1 text-sm shadow focus:outline-none"
              :style="{ left: `${pendingText.cssX}px`, top: `${pendingText.cssY}px`, color }"
              @keydown.enter.prevent="commitText" @keydown.esc.prevent="cancelText" @blur="commitText" />
       <p v-if="isEmpty && !useUnderlay"

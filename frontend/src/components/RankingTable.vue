@@ -19,11 +19,11 @@ const medal = (rank) => ({ 1: '🥇', 2: '🥈', 3: '🥉' })[rank] ?? rank
     <li v-for="f in flights" :key="f.id">
       <RouterLink
         :to="{ name: 'flight', params: { id: f.id } }"
-        class="flex items-center gap-3 px-2 py-2 hover:bg-paper"
+        class="flex items-center gap-2 px-1 py-2 hover:bg-paper sm:gap-3 sm:px-2"
         :class="{ 'bg-amber-50': f.id === highlightId }"
       >
-        <span class="w-8 shrink-0 text-center font-rock text-xl text-ink">{{ medal(f.rank) }}</span>
-        <img :src="f.image_url" alt="" class="h-10 w-14 shrink-0 border border-ink bg-paper object-contain" />
+        <span class="w-7 shrink-0 text-center font-rock text-xl text-ink sm:w-8">{{ medal(f.rank) }}</span>
+        <img :src="f.image_url" alt="" class="h-8 w-10 shrink-0 border border-ink bg-paper object-contain sm:h-10 sm:w-14" />
         <span class="min-w-0 flex-1">
           <span class="flex items-center gap-1.5">
             <span v-if="f.glyph" class="flex h-5 w-5 shrink-0 -rotate-6 items-center justify-center bg-blood text-xs font-bold leading-none text-paper"
