@@ -128,6 +128,10 @@ uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --forwarded-allow-ips 10.
 `--forwarded-allow-ips '*'` は、アプリにプロキシ経由でしか届かない構成のときだけ使ってください。
 直接届く構成だと、誰でもヘッダーで IP を偽って制限をすり抜けられます。
 
+プロキシが接続元 IP を専用のヘッダーに入れてくれる場合（Fly.io の `Fly-Client-IP`、Cloudflare の `CF-Connecting-IP` など）は、
+`BIRDMAN_CLIENT_IP_HEADER` にそのヘッダー名を指定するのが確実です。
+利用者が送った値はプロキシが上書きするので、偽れません。
+
 ## 不適切な投稿への対策
 
 投稿された画像・機体名・パイロット名は、誰でも見られるランキングに載ります。
@@ -152,6 +156,7 @@ curl -X DELETE -H "Authorization: Bearer $BIRDMAN_ADMIN_TOKEN" https://your-doma
 | `BIRDMAN_RATE_LIMIT` | `10` | IP ごとの 1 時間あたりの投稿上限（`0` で無制限） |
 | `BIRDMAN_ADMIN_TOKEN` | なし | 記録を削除するための運営者用トークン。未設定なら削除 API は無効 |
 | `BIRDMAN_NG_WORDS_FILE` | なし | パイロット名の NG ワードのファイルのパス |
+| `BIRDMAN_CLIENT_IP_HEADER` | なし | 接続元 IP を読むヘッダー名（例: Fly.io では `Fly-Client-IP`）。投稿回数の制限に使う。プロキシが必ず上書きするヘッダーだけを指定する |
 | `BIRDMAN_PUBLIC_URL` | アクセスされた URL | 公開 URL（例: `https://your-domain.example`）。SNS のプレビュー画像の絶対 URL に使う。プロキシの後ろでは設定する |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | `X-Forwarded-For` を信用するプロキシのアドレス（uvicorn の設定。「リバースプロキシの後ろに置くとき」参照） |
 

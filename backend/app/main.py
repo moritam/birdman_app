@@ -80,7 +80,7 @@ def image_key(clean: CleanImage, judge_version: str = JUDGE_VERSION) -> str:
 def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
                rate_limit: int | None = None, ng_words: list[str] | None = None,
                admin_token: str | None = None, public_url: str | None = None,
-               dist_dir: Path | None = None) -> FastAPI:
+               dist_dir: Path | None = None, client_ip_header: str | None = None) -> FastAPI:
     data_dir = data_dir or Path(os.environ.get("BIRDMAN_DATA_DIR", BASE_DIR / "data"))
     upload_dir = data_dir / "uploads"
     upload_dir.mkdir(parents=True, exist_ok=True)
@@ -91,6 +91,10 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
     ng = ng_words if ng_words is not None else load_ng_words(os.environ.get("BIRDMAN_NG_WORDS_FILE"))
     admin_token = admin_token if admin_token is not None else os.environ.get("BIRDMAN_ADMIN_TOKEN", "")
     public_url = (public_url if public_url is not None else os.environ.get("BIRDMAN_PUBLIC_URL", "")).rstrip("/")
+    # 接続元 IP を、プロキシが付けるこのヘッダーから読む (例: Fly.io の Fly-Client-IP)。
+    # X-Forwarded-For と違い、利用者が送ってきた値はプロキシが上書きするので偽れない
+    client_ip_header = (client_ip_header if client_ip_header is not None
+                        else os.environ.get("BIRDMAN_CLIENT_IP_HEADER", "")).strip()
     judge_instance: Judge | None = judge
 
     def get_judge() -> Judge:
@@ -98,6 +102,11 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
         if judge_instance is None:
             judge_instance = default_judge()
         return judge_instance
+
+    def client_ip(request: Request) -> str:
+        if client_ip_header and (value := request.headers.get(client_ip_header, "").strip()):
+            return value
+        return request.client.host if request.client else "unknown"
 
     def base_url(request: Request) -> str:
         # SNS のプレビュー画像は絶対 URL が必要。プロキシの後ろでは BIRDMAN_PUBLIC_URL で指定する
@@ -144,8 +153,7 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
         if errors:
             raise HTTPException(status_code=422, detail={"errors": errors})
 
-        client_ip = request.client.host if request.client else "unknown"
-        if not limiter.allow(client_ip):
+        if not limiter.allow(client_ip(request)):
             raise HTTPException(status_code=429, detail={
                 "error": "投稿が多すぎます。1 時間ほど待ってからもう一度お試しください。"})
 

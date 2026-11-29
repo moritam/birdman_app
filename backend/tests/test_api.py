@@ -330,3 +330,16 @@ def test_share_card_with_glyph(client, glyph):
     res = client.get(f"/api/flights/{flight['id']}/card.png")
     assert res.status_code == 200
     assert Image.open(io.BytesIO(res.content)).size == (1200, 630)
+
+
+def test_rate_limit_uses_the_proxy_client_ip_header(tmp_path):
+    client = TestClient(create_app(data_dir=tmp_path, judge=FakeJudge(), rate_limit=1,
+                                   client_ip_header="Fly-Client-IP"))
+
+    def post_from(ip, color):
+        return client.post("/api/flights", data={"pilot_name": "a"}, headers={"Fly-Client-IP": ip},
+                           files={"image": ("p.png", make_png(color), "image/png")})
+
+    assert post_from("203.0.113.1", (1, 2, 3)).status_code == 201
+    assert post_from("203.0.113.1", (4, 5, 6)).status_code == 429  # 同じ人は制限される
+    assert post_from("203.0.113.2", (7, 8, 9)).status_code == 201  # 別の人は制限されない
