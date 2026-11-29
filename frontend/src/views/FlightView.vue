@@ -120,7 +120,8 @@ function replay() {
           <button type="button" @click="replay" class="rounded-xl border border-lake-600 px-4 py-2 font-bold text-lake-700 hover:bg-lake-50">
             🔁 もう一度見る
           </button>
-          <RouterLink to="/" class="rounded-xl bg-sun px-4 py-2 font-bold text-white hover:brightness-105">✈️ 別の機体で挑戦</RouterLink>
+          <RouterLink to="/design" class="rounded-xl bg-sun px-4 py-2 font-bold text-white hover:brightness-105">📐 設計を改良する</RouterLink>
+          <RouterLink to="/" class="rounded-xl border border-lake-600 px-4 py-2 font-bold text-lake-700 hover:bg-lake-50">✈️ 別の機体で挑戦</RouterLink>
           <RouterLink to="/ranking" class="rounded-xl bg-lake-700 px-4 py-2 font-bold text-white hover:brightness-110">🏆 ランキング</RouterLink>
         </div>
       </section>

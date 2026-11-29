@@ -4,6 +4,9 @@
 琵琶湖の高さ 10m のプラットフォームから飛び立ったときの推定飛行距離を計算する Web アプリです。
 飛行の様子はアニメーションで再生され、記録はランキングに残ります。
 
+設計図が手元にない人は、アプリの「設計する」画面でスライダー（翼幅・翼弦・尾翼・重心・プロペラなど）を
+動かして作れます。寸法入りの三面図と諸元表が描かれ、その図面が画像として審査に出されます。
+
 ## 構成
 
 | ディレクトリ | 内容 |
@@ -20,6 +23,9 @@ backend/app/
   db.py        SQLite への飛行記録の保存
 frontend/src/
   views/HomeView.vue     投稿フォームとトップ 5
+  views/DesignView.vue   設計画面（スライダーで機体を設計し、図面を PNG にして投稿）
+  components/BlueprintDrawing.vue  設計値から三面図と諸元表を SVG で描く
+  design.js              設計パラメータの定義と、翼面積・尾翼容積比などの計算
   views/FlightView.vue   飛行アニメーションと審査結果
   views/RankingView.vue  ランキング
   components/FlightCanvas.vue  飛行アニメーション（設計図の画像を機体にして Canvas で描く）
