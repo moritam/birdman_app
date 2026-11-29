@@ -10,6 +10,7 @@ const props = defineProps({
   failure: { type: String, default: 'none' },
   windMs: { type: Number, default: 0 },
   imageUrl: { type: String, required: true },
+  glyph: { type: String, default: '' }, // 「文字から設計」の文字。飛んだ跡に雲文字として残す
 })
 const emit = defineEmits(['finished'])
 
@@ -25,6 +26,10 @@ const flightSec = Math.min(14, Math.max(4, 3 + 2.2 * Math.log10(props.distance +
 
 let ctx, W, H, raf, startTime, sprite
 let splash = []
+// 雲文字: 機体が一定の間隔 (画面上の px) 進むたびに、その位置に文字を残す
+const TRAIL_GAP_PX = 38
+const TRAIL_MAX = 9
+const trail = []
 const clouds = Array.from({ length: 7 }, (_, i) => ({ x: i * 0.17 + Math.random() * 0.1, y: 0.08 + Math.random() * 0.25, s: 0.6 + Math.random() * 0.8 }))
 
 // 画面に映す横幅 (m)。長距離ほど引いたカメラにする
@@ -178,6 +183,27 @@ function render(elapsed) {
     ctx.beginPath(); ctx.moveTo(fx, waterY); ctx.lineTo(fx, waterY - 40); ctx.stroke()
     ctx.fillStyle = '#c8102e'
     ctx.beginPath(); ctx.moveTo(fx, waterY - 40); ctx.lineTo(fx + 22, waterY - 33); ctx.lineTo(fx, waterY - 26); ctx.fill()
+  }
+
+  // 雲文字 (古いものほど薄く大きく、着水後は消えていく)
+  if (props.glyph && elapsed >= RUNUP_SEC) {
+    const last = trail[trail.length - 1]
+    if (t < 1 && (!last || Math.hypot((pos.x - last.x) * pxX, (pos.y - last.y) * pxY) >= TRAIL_GAP_PX)) {
+      trail.push({ x: pos.x, y: pos.y })
+      if (trail.length > TRAIL_MAX) trail.shift()
+    }
+    const fade = t < 1 ? 1 : Math.max(0, 1 - (elapsed - RUNUP_SEC - flightSec) / SPLASH_SEC)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    trail.forEach((p, i) => {
+      const age = (trail.length - i) / TRAIL_MAX // 0 (新しい) 〜 1 (古い)
+      ctx.globalAlpha = Math.max(0, (0.75 - age * 0.6) * fade)
+      ctx.fillStyle = '#ede6d6'
+      ctx.font = `900 ${Math.round(18 + age * 14)}px "Hiragino Sans", "Noto Sans JP", sans-serif`
+      ctx.fillText(props.glyph, sx(p.x), sy(p.y) - 10)
+    })
+    ctx.globalAlpha = 1
+    ctx.textBaseline = 'alphabetic'
   }
 
   // 機体の傾き (経路の傾きから)

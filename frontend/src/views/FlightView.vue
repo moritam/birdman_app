@@ -65,6 +65,7 @@ function replay() {
       :failure="flight.failure"
       :wind-ms="flight.wind_ms"
       :image-url="flight.image_url"
+      :glyph="flight.glyph ?? ''"
       @finished="landed = true"
     />
 
@@ -75,6 +76,7 @@ function replay() {
           <p class="font-rock text-6xl tabular-nums tracking-wide text-blood">{{ formatDistance(flight.distance_m) }}</p>
           <p class="mt-2 text-lg font-bold">{{ rankMessage }}<span class="text-sm font-normal text-ink/60">（全 {{ flight.total }} 機中）</span></p>
           <div class="mt-3 flex flex-wrap justify-center gap-2 text-xs">
+            <span v-if="flight.glyph" class="border border-blood bg-blood px-3 py-1 font-bold text-paper">「{{ flight.glyph }}」から設計</span>
             <span class="border border-ink px-3 py-1">{{ TYPE_LABELS[flight.aircraft_type] }}</span>
             <span class="border border-ink px-3 py-1" :class="flight.failure === 'none' ? 'bg-ink text-paper' : 'bg-blood text-paper'">
               {{ FAILURE_LABELS[flight.failure] }}

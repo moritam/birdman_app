@@ -4,14 +4,17 @@
 import { computed, ref } from 'vue'
 import { SPAR_MATERIALS, PILOT_KG, specs } from '../design.js'
 
-const props = defineProps({ design: { type: Object, required: true } })
+const props = defineProps({
+  design: { type: Object, required: true },
+  glyph: { type: String, default: '' }, // 「文字から設計」の文字。表題の横に判子として押す
+})
 
 const svg = ref(null)
 defineExpose({ svg })
 
 const W = 1200
 const H = 900
-const C = { bg: '#121212', grid: '#262626', line: '#ede6d6', dim: '#ff4d5e', cg: '#ffd166', sub: '#9a948a' }
+const C = { bg: '#121212', grid: '#262626', line: '#ede6d6', dim: '#ff4d5e', cg: '#ffd166', sub: '#9a948a', seal: '#c8102e' }
 const FONT = "'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Yu Gothic', sans-serif"
 const NOSE = 1.6 // 主翼前縁からパイロットポッド先端まで (m)
 const FIN_LABEL_W = 115 // 「垂直尾翼 2.5 m」のおおよその幅 (px)
@@ -176,6 +179,10 @@ const title = computed(() => props.design.name.trim() || '名無し号')
     <text x="40" y="58" :fill="C.line" font-size="30" font-weight="700">機体設計図「{{ title }}」</text>
     <text :x="W - 40" y="56" :fill="C.sub" font-size="16" text-anchor="end">鳥人間グランプリ ・ 単位 m ・ 三面図</text>
     <line x1="16" y1="78" :x2="W - 16" y2="78" :stroke="C.line" stroke-width="1.5" />
+    <g v-if="glyph" transform="rotate(-6 796 50)">
+      <rect x="768" y="22" width="56" height="56" :fill="C.seal" :stroke="C.line" stroke-width="2" />
+      <text x="796" y="51" :fill="C.line" font-size="38" font-weight="900" text-anchor="middle" dominant-baseline="central">{{ glyph }}</text>
+    </g>
 
     <!-- 上面図 -->
     <g :stroke="C.line" fill="none" stroke-linejoin="round">

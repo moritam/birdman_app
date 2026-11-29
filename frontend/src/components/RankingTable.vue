@@ -25,7 +25,11 @@ const medal = (rank) => ({ 1: '🥇', 2: '🥈', 3: '🥉' })[rank] ?? rank
         <span class="w-8 shrink-0 text-center font-rock text-xl text-ink">{{ medal(f.rank) }}</span>
         <img :src="f.image_url" alt="" class="h-10 w-14 shrink-0 border border-ink bg-paper object-contain" />
         <span class="min-w-0 flex-1">
-          <span class="block truncate font-semibold">{{ f.design_name }}</span>
+          <span class="flex items-center gap-1.5">
+            <span v-if="f.glyph" class="flex h-5 w-5 shrink-0 -rotate-6 items-center justify-center bg-blood text-xs font-bold leading-none text-paper"
+                  :title="`「${f.glyph}」から設計`" :aria-label="`「${f.glyph}」から設計`">{{ f.glyph }}</span>
+            <span class="truncate font-semibold">{{ f.design_name }}</span>
+          </span>
           <span class="block truncate text-xs text-ink/60">
             {{ f.pilot_name }} ・ {{ FAILURE_LABELS[f.failure] }}
           </span>

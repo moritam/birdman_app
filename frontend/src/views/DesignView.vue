@@ -13,6 +13,7 @@ const router = useRouter()
 const DESIGN_KEY = 'birdman.design'
 const NAME_KEY = 'birdman.pilotName'
 const MODE_KEY = 'birdman.designMode'
+const GLYPH_KEY = 'birdman.glyph'
 
 const design = ref(normalizeDesign(readJson(DESIGN_KEY)))
 const pilotName = ref(readText(NAME_KEY))
@@ -65,7 +66,9 @@ function display(p) {
 // ---------- 文字から設計 ----------
 const GLYPH_EXAMPLES = ['風', '鳥', '翔', '一', '口', '大', '火', '雷', 'A', '★']
 const glyphInput = ref('')
-const glyphChar = ref('')
+// 文字から作った機体の文字。スライダーで微調整しても「文字から設計」の機体として扱う
+const glyphChar = ref(readText(GLYPH_KEY))
+watch(glyphChar, (c) => save(GLYPH_KEY, c))
 const glyphReasons = ref([])
 const glyphError = ref('')
 const previousDesign = ref(null)
@@ -99,7 +102,12 @@ function undoGlyph() {
 
 function reset() {
   design.value = { ...defaultDesign(), name: design.value.name }
+  glyphChar.value = ''
+  glyphReasons.value = []
 }
+
+// 手描きは文字の形から作った図面ではないので、印を付けない
+const submitGlyph = computed(() => (mode.value === 'sketch' ? '' : glyphChar.value))
 
 const canSubmit = computed(() =>
   pilotName.value.trim() && !submitting.value && !(mode.value === 'sketch' && sketchEmpty.value))
@@ -114,7 +122,7 @@ async function submit() {
     const file = mode.value === 'sketch'
       ? await sketch.value.toFile()
       : await svgToPngFile(drawing.value.svg, 'design.png')
-    const flight = await createFlight(pilotName.value.trim(), file)
+    const flight = await createFlight(pilotName.value.trim(), file, submitGlyph.value)
     router.push({ name: 'flight', params: { id: flight.id } })
   } catch (e) {
     error.value = e.message
@@ -184,7 +192,7 @@ async function submit() {
 
   <!-- スライダーの図面は、手描きの下書きにも使うので隠すだけにする -->
   <section v-show="mode !== 'sketch'" class="overflow-hidden rounded-sm">
-    <BlueprintDrawing ref="drawing" :design="design" />
+    <BlueprintDrawing ref="drawing" :design="design" :glyph="glyphChar" />
   </section>
   <SketchPad v-show="mode === 'sketch'" ref="sketch" v-model:empty="sketchEmpty" :underlay-provider="blueprintUnderlay" />
 

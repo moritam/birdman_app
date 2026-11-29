@@ -11,7 +11,8 @@ const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.shar
 const url = computed(() => `${location.origin}/flights/${props.flight.id}`)
 const text = computed(() => {
   const f = props.flight
-  return `${f.design_name} が ${formatDistance(f.distance_m)} 飛んだ！（${f.rank} 位 / ${f.total} 機中）#鳥人間グランプリ`
+  const from = f.glyph ? `「${f.glyph}」の字から設計した ` : ''
+  return `${from}${f.design_name} が ${formatDistance(f.distance_m)} 飛んだ！（${f.rank} 位 / ${f.total} 機中）#鳥人間グランプリ`
 })
 const xUrl = computed(() =>
   `https://x.com/intent/post?${new URLSearchParams({ text: text.value, url: url.value })}`)

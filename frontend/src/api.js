@@ -18,9 +18,11 @@ async function request(url, options = {}) {
   return body
 }
 
-export async function createFlight(pilotName, imageFile) {
+// glyph: 「文字から設計」で作った機体ならその文字 (見た目の印に使うだけで、審査には関係しない)
+export async function createFlight(pilotName, imageFile, glyph = '') {
   const form = new FormData()
   form.append('pilot_name', pilotName)
+  if (glyph) form.append('glyph', glyph)
   form.append('image', imageFile)
   const flight = await request('/api/flights', { method: 'POST', body: form })
   cache.set(String(flight.id), flight)
@@ -31,7 +33,7 @@ export async function getFlight(id) {
   return cache.get(String(id)) ?? request(`/api/flights/${id}`)
 }
 
-// filters: { period: 'all' | 'week' | 'month', type: 'glider' | 'human_powered_prop', pilot }
+// filters: { period: 'all' | 'week' | 'month', type: 'glider' | 'human_powered_prop', pilot, glyph: true }
 export function getRanking(limit = 50, filters = {}) {
   const params = new URLSearchParams({ limit })
   for (const [k, v] of Object.entries(filters)) if (v && v !== 'all') params.set(k, v)
