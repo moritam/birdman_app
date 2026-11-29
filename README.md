@@ -22,6 +22,8 @@ frontend/src/
   views/HomeView.vue     投稿フォームとトップ 5
   views/FlightView.vue   飛行アニメーションと審査結果
   views/RankingView.vue  ランキング
+  components/FlightCanvas.vue  飛行アニメーション（設計図の画像を機体にして Canvas で描く）
+  components/RankingTable.vue  ランキングの表
 ```
 
 ### 距離の決まり方
