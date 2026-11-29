@@ -294,11 +294,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 <template>
   <div>
     <!-- 道具 -->
-    <div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl bg-white p-3 shadow-sm" role="toolbar" aria-label="描画ツール">
+    <div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 flyer p-3" role="toolbar" aria-label="描画ツール">
       <div class="flex gap-1">
         <button v-for="t in TOOLS" :key="t.value" type="button" :aria-pressed="tool === t.value"
-                class="rounded-lg px-2.5 py-1.5 text-sm font-semibold transition"
-                :class="tool === t.value ? 'bg-lake-600 text-white' : 'text-slate-700 hover:bg-slate-100'"
+                class="px-2.5 py-1.5 text-sm font-semibold transition"
+                :class="tool === t.value ? 'bg-ink text-paper' : 'text-ink/70 hover:bg-paper-dim'"
                 @click="tool = t.value">
           <span aria-hidden="true">{{ t.icon }}</span> {{ t.label }}
         </button>
@@ -307,28 +307,28 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
         <button v-for="c in COLORS" :key="c.value" type="button" :aria-label="c.label" :aria-pressed="color === c.value"
                 :disabled="tool === 'eraser'"
                 class="h-7 w-7 rounded-full border-2 transition"
-                :class="color === c.value ? 'border-sun ring-2 ring-sun/40' : 'border-white ring-1 ring-slate-300'"
+                :class="color === c.value ? 'border-blood ring-2 ring-blood/40' : 'border-paper ring-1 ring-ink/40'"
                 :style="{ background: c.value }" @click="color = c.value" />
       </div>
       <div class="flex gap-1" :class="{ 'opacity-40': tool === 'eraser' || tool === 'text' }">
         <button v-for="w in WIDTHS" :key="w.value" type="button" :aria-pressed="width === w.value"
                 :disabled="tool === 'eraser' || tool === 'text'"
                 class="rounded-lg px-2.5 py-1.5 text-sm transition"
-                :class="width === w.value ? 'bg-slate-800 text-white' : 'text-slate-700 hover:bg-slate-100'"
+                :class="width === w.value ? 'bg-ink text-paper' : 'text-ink/70 hover:bg-paper-dim'"
                 @click="width = w.value">{{ w.label }}</button>
       </div>
       <div class="ml-auto flex gap-1">
-        <button type="button" class="rounded-lg px-2.5 py-1.5 text-sm text-slate-700 hover:bg-slate-100 disabled:opacity-30"
+        <button type="button" class="px-2.5 py-1.5 text-sm text-ink/70 hover:bg-paper-dim disabled:opacity-30"
                 :disabled="!actions.length" title="元に戻す (⌘Z)" @click="undo">↩️ 戻す</button>
-        <button type="button" class="rounded-lg px-2.5 py-1.5 text-sm text-slate-700 hover:bg-slate-100 disabled:opacity-30"
+        <button type="button" class="px-2.5 py-1.5 text-sm text-ink/70 hover:bg-paper-dim disabled:opacity-30"
                 :disabled="!redoStack.length" title="やり直す (⇧⌘Z)" @click="redo">↪️ やり直す</button>
-        <button type="button" class="rounded-lg px-2.5 py-1.5 text-sm text-red-600 hover:bg-red-50 disabled:opacity-30"
+        <button type="button" class="rounded-lg px-2.5 py-1.5 text-sm text-blood hover:bg-red-50 disabled:opacity-30"
                 :disabled="isEmpty" @click="clearAll">🗑️ 全消し</button>
       </div>
     </div>
 
     <!-- キャンバス (背景: 方眼と下書き / 前面: 描いた線) -->
-    <div class="relative overflow-hidden rounded-2xl shadow-sm ring-1 ring-slate-200">
+    <div class="relative overflow-hidden border-2 border-ink">
       <canvas ref="bgCanvas" :width="W" :height="H" class="block h-auto w-full" aria-hidden="true" />
       <canvas ref="inkCanvas" :width="W" :height="H"
               class="absolute inset-0 h-full w-full touch-none"
@@ -338,21 +338,21 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
               @pointerup="onPointerUp" @pointercancel="onPointerUp" />
       <input v-if="pendingText" ref="textInput" v-model="pendingText.value" maxlength="40"
              placeholder="文字を入力して Enter"
-             class="absolute w-56 -translate-y-1/2 rounded border border-lake-500 bg-white/95 px-2 py-1 text-sm shadow focus:outline-none"
+             class="absolute w-56 -translate-y-1/2 rounded border border-blood bg-paper/95 px-2 py-1 text-sm shadow focus:outline-none"
              :style="{ left: `${pendingText.cssX}px`, top: `${pendingText.cssY}px`, color }"
              @keydown.enter.prevent="commitText" @keydown.esc.prevent="cancelText" @blur="commitText" />
       <p v-if="isEmpty && !useUnderlay"
-         class="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-slate-400">
+         class="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-ink/60">
         ここに機体を描いてください。<br />上から見た形（主翼・胴体・尾翼）と、翼幅などの寸法を書くと審査で伝わりやすくなります。
       </p>
     </div>
 
-    <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+    <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-steel">
       <label v-if="underlayProvider" class="flex cursor-pointer items-center gap-2">
-        <input v-model="useUnderlay" type="checkbox" class="h-4 w-4 accent-lake-600" />
+        <input v-model="useUnderlay" type="checkbox" class="h-4 w-4 accent-blood" />
         スライダーで作った設計図を下書きにする（下書きも一緒に審査に出されます）
       </label>
-      <span v-if="underlayError" class="text-red-600">{{ underlayError }}</span>
+      <span v-if="underlayError" class="text-blood">{{ underlayError }}</span>
       <span>📏 直線: ドラッグで引く ・ 🔤 文字: 置きたい場所をクリック</span>
     </div>
   </div>

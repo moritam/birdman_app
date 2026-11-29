@@ -35,15 +35,15 @@ async function nativeShare() {
 
 <template>
   <div class="flex flex-wrap items-center justify-center gap-2 text-sm">
-    <span class="text-slate-500">記録をシェア:</span>
+    <span class="text-steel">記録をシェア:</span>
     <a :href="xUrl" target="_blank" rel="noopener noreferrer"
-       class="rounded-full bg-slate-900 px-4 py-1.5 font-bold text-white hover:bg-slate-700">𝕏 でポスト</a>
-    <button type="button" class="rounded-full border border-slate-300 bg-white px-4 py-1.5 font-bold text-slate-700 hover:bg-slate-50"
+       class="border-2 border-paper bg-paper px-4 py-1.5 font-bold text-ink hover:bg-paper-dim">𝕏 でポスト</a>
+    <button type="button" class="border-2 border-paper px-4 py-1.5 font-bold text-paper hover:bg-paper hover:text-ink"
             @click="copyLink">
       {{ copied ? '✅ コピーしました' : '🔗 リンクをコピー' }}
     </button>
     <button v-if="canNativeShare" type="button"
-            class="rounded-full border border-slate-300 bg-white px-4 py-1.5 font-bold text-slate-700 hover:bg-slate-50"
+            class="border-2 border-paper px-4 py-1.5 font-bold text-paper hover:bg-paper hover:text-ink"
             @click="nativeShare">📤 その他</button>
   </div>
 </template>

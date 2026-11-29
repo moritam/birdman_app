@@ -1,15 +1,62 @@
 @import "tailwindcss";
 
+/*
+ * デザインコンセプト: 90 年代ガレージロックのライブポスター
+ * 黒地にざらついた質感、生成りの紙、血のような赤。太く詰まった書体と、角の立ったパネル。
+ */
 @theme {
-  --color-lake-50: #effaff;
-  --color-lake-100: #dbf2fe;
-  --color-lake-500: #0ea5e9;
-  --color-lake-600: #0284c7;
-  --color-lake-700: #0369a1;
-  --color-lake-900: #0c3a5a;
-  --color-sun: #f59e0b;
+  --color-ink: #0d0d0d;
+  --color-paper: #ede6d6;
+  --color-paper-dim: #d9d0bc;
+  --color-blood: #c8102e;
+  --color-steel: #8a857b;
+
+  --font-display: "Dela Gothic One", "Hiragino Sans", sans-serif;
+  --font-rock: "Anton", "Dela Gothic One", Impact, sans-serif;
 }
 
 body {
-  @apply bg-lake-50 text-slate-800 antialiased;
+  @apply bg-ink text-ink antialiased;
+  /* フィルムのざらつき */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+@layer components {
+  /* 生成りの紙に黒い縁、ずらした硬い影 (ライブのフライヤー風) */
+  .flyer {
+    background: var(--color-paper);
+    border: 2px solid var(--color-ink);
+    box-shadow: 5px 5px 0 var(--color-blood);
+  }
+
+  /* 見出しの上に添える英字ラベル */
+  .kicker {
+    font-family: var(--font-rock);
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+  }
+
+  /* 黒地の上の見出し */
+  .page-title {
+    font-family: var(--font-display);
+    color: var(--color-paper);
+  }
+
+  .btn-blood {
+    background: var(--color-blood);
+    color: var(--color-paper);
+    border: 2px solid var(--color-ink);
+    box-shadow: 4px 4px 0 var(--color-ink);
+    font-family: var(--font-display);
+    letter-spacing: 0.05em;
+    transition: transform 0.08s, box-shadow 0.08s;
+  }
+  .btn-blood:not(:disabled):hover {
+    transform: translate(-1px, -1px);
+    box-shadow: 5px 5px 0 var(--color-ink);
+  }
+  .btn-blood:not(:disabled):active {
+    transform: translate(3px, 3px);
+    box-shadow: 1px 1px 0 var(--color-ink);
+  }
 }

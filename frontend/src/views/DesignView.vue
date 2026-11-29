@@ -88,80 +88,81 @@ async function submit() {
 
 <template>
   <div class="mb-4">
-    <h1 class="text-2xl font-bold">📐 機体を設計する</h1>
-    <p class="mt-1 text-sm text-slate-600">
+    <p class="kicker text-xs text-blood">Garage Works</p>
+    <h1 class="page-title mt-1 text-3xl">機体を設計する</h1>
+    <p class="mt-2 text-sm text-paper/70">
       スライダーで数値を決めるか、手描きで自由に描いて設計図を作ります。できた設計図を審査員の Claude が採点し、飛行距離が決まります。
     </p>
   </div>
 
-  <div class="mb-4 inline-flex rounded-xl bg-white p-1 shadow-sm" role="tablist" aria-label="設計のしかた">
+  <div class="mb-4 inline-flex flyer p-1" role="tablist" aria-label="設計のしかた">
     <button v-for="m in MODES" :key="m.value" type="button" role="tab" :aria-selected="mode === m.value"
             class="rounded-lg px-4 py-2 text-sm font-bold transition"
-            :class="mode === m.value ? 'bg-lake-600 text-white shadow' : 'text-slate-600 hover:bg-slate-100'"
+            :class="mode === m.value ? 'bg-ink text-paper' : 'text-ink/60 hover:bg-paper-dim'"
             @click="mode = m.value">{{ m.label }}</button>
   </div>
 
   <!-- スライダーの図面は、手描きの下書きにも使うので隠すだけにする -->
-  <section v-show="mode === 'params'" class="overflow-hidden rounded-2xl shadow-sm">
+  <section v-show="mode === 'params'" class="overflow-hidden rounded-sm">
     <BlueprintDrawing ref="drawing" :design="design" />
   </section>
   <SketchPad v-show="mode === 'sketch'" ref="sketch" v-model:empty="sketchEmpty" :underlay-provider="blueprintUnderlay" />
 
   <form class="mt-5 space-y-5" @submit.prevent="submit">
     <div v-show="mode === 'params'" class="grid gap-5 sm:grid-cols-2">
-      <fieldset class="rounded-2xl bg-white p-5 shadow-sm">
+      <fieldset class="flyer p-5">
         <legend class="sr-only">機体の基本</legend>
         <h2 class="mb-3 font-bold">機体</h2>
         <label class="block text-sm font-semibold" for="design-name">機体名</label>
         <input id="design-name" v-model="design.name" maxlength="15" placeholder="例: ビワ・ウインド"
-               class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-lake-500 focus:outline-none focus:ring-2 focus:ring-lake-100" />
+               class="mt-1 w-full border-2 border-ink bg-paper px-3 py-2 focus:border-blood focus:outline-none focus:ring-2 focus:ring-paper-dim" />
         <label class="mt-4 flex cursor-pointer items-center gap-2 text-sm">
-          <input v-model="design.hasProp" type="checkbox" class="h-4 w-4 accent-lake-600" />
+          <input v-model="design.hasProp" type="checkbox" class="h-4 w-4 accent-blood" />
           <span><span class="font-semibold">プロペラを付ける</span>（人力プロペラ機。ペダルで漕いで巡航できる）</span>
         </label>
         <p class="mt-4 text-sm font-semibold">主桁の材料</p>
         <div class="mt-1 space-y-1">
           <label v-for="(label, key) in SPAR_MATERIALS" :key="key" class="flex cursor-pointer items-center gap-2 text-sm">
-            <input v-model="design.spar" type="radio" name="spar" :value="key" class="h-4 w-4 accent-lake-600" />
+            <input v-model="design.spar" type="radio" name="spar" :value="key" class="h-4 w-4 accent-blood" />
             {{ label }}
           </label>
         </div>
       </fieldset>
 
-      <fieldset v-for="(params, group) in groups" :key="group" class="rounded-2xl bg-white p-5 shadow-sm">
+      <fieldset v-for="(params, group) in groups" :key="group" class="flyer p-5">
         <legend class="sr-only">{{ group }}</legend>
         <h2 class="mb-3 font-bold">{{ group }}</h2>
         <div v-for="p in params" :key="p.key" class="mb-4 last:mb-0">
           <div class="flex items-baseline justify-between gap-2">
             <label :for="`p-${p.key}`" class="text-sm font-semibold">{{ p.label }}</label>
-            <span class="font-mono text-sm tabular-nums text-lake-700">{{ display(p) }}</span>
+            <span class="font-mono text-sm tabular-nums text-ink">{{ display(p) }}</span>
           </div>
           <input :id="`p-${p.key}`" v-model.number="design[p.key]" type="range" :min="p.min" :max="p.max" :step="p.step"
-                 class="mt-1 w-full accent-lake-600" :aria-describedby="`h-${p.key}`" />
-          <p :id="`h-${p.key}`" class="text-xs text-slate-500">{{ p.hint }}</p>
+                 class="mt-1 w-full accent-blood" :aria-describedby="`h-${p.key}`" />
+          <p :id="`h-${p.key}`" class="text-xs text-ink/60">{{ p.hint }}</p>
         </div>
       </fieldset>
     </div>
 
-    <div class="flex flex-col gap-3 rounded-2xl bg-white p-5 shadow-sm sm:flex-row sm:items-end">
+    <div class="flex flex-col gap-3 flyer p-5 sm:flex-row sm:items-end">
       <div class="flex-1">
         <label class="mb-1 block text-sm font-semibold" for="pilot">パイロット名</label>
         <input id="pilot" v-model="pilotName" maxlength="20" placeholder="例: 琵琶湖の風"
-               class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-lake-500 focus:outline-none focus:ring-2 focus:ring-lake-100" />
-        <p v-if="fieldErrors.pilot_name" class="mt-1 text-sm text-red-600">{{ fieldErrors.pilot_name }}</p>
+               class="w-full border-2 border-ink bg-paper px-3 py-2 focus:border-blood focus:outline-none focus:ring-2 focus:ring-paper-dim" />
+        <p v-if="fieldErrors.pilot_name" class="mt-1 text-sm text-blood">{{ fieldErrors.pilot_name }}</p>
       </div>
-      <button v-if="mode === 'params'" type="button" class="rounded-xl px-4 py-3 text-sm font-bold text-slate-600 hover:bg-slate-100" @click="reset">
+      <button v-if="mode === 'params'" type="button" class="rounded-sm px-4 py-3 text-sm font-bold text-ink/60 hover:bg-paper-dim" @click="reset">
         初期値に戻す
       </button>
       <button type="submit" :disabled="!canSubmit"
-              class="rounded-xl bg-sun px-6 py-3 text-lg font-black text-white shadow transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40">
+              class="btn-blood px-6 py-3 text-lg  disabled:cursor-not-allowed disabled:opacity-40">
         {{ submitting ? '審査中…' : 'この設計でテイクオフ！' }}
       </button>
     </div>
-    <p v-if="mode === 'sketch' && sketchEmpty" class="text-center text-sm text-slate-500">
+    <p v-if="mode === 'sketch' && sketchEmpty" class="text-center text-sm text-steel">
       キャンバスに機体を描くと、テイクオフできるようになります。
     </p>
-    <p v-if="error" class="text-center text-sm text-red-600" role="alert">{{ error }}</p>
+    <p v-if="error" class="text-center text-sm text-blood" role="alert">{{ error }}</p>
   </form>
 
   <JudgingOverlay v-if="submitting" />

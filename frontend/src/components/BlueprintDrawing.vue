@@ -11,7 +11,7 @@ defineExpose({ svg })
 
 const W = 1200
 const H = 900
-const C = { bg: '#0b3d6e', grid: '#14508a', line: '#e8f1ff', dim: '#ffd166', cg: '#ff7b7b', sub: '#9cc3ee' }
+const C = { bg: '#121212', grid: '#262626', line: '#ede6d6', dim: '#ff4d5e', cg: '#ffd166', sub: '#9a948a' }
 const FONT = "'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Yu Gothic', sans-serif"
 const NOSE = 1.6 // 主翼前縁からパイロットポッド先端まで (m)
 

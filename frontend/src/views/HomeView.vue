@@ -67,32 +67,36 @@ onBeforeUnmount(() => { if (previewUrl.value) URL.revokeObjectURL(previewUrl.val
 </script>
 
 <template>
-  <section class="overflow-hidden rounded-2xl bg-gradient-to-b from-sky-300 via-sky-200 to-lake-100 px-6 py-8 text-center shadow-sm">
-    <p class="text-sm font-semibold tracking-widest text-lake-700">琵琶湖・高さ 10m のプラットフォームから</p>
-    <h1 class="mt-1 text-3xl font-black text-lake-900 sm:text-4xl">あなたの機体は、どこまで飛ぶ？</h1>
-    <p class="mt-3 text-sm text-slate-700">
-      機体の設計図（手描きスケッチでも OK）を投稿すると、審査員の Claude が翼や構造を採点し、<br class="hidden sm:inline" />
-      推定飛行距離を計算します。
-    </p>
-    <RouterLink to="/design"
-                class="mt-4 inline-block rounded-full bg-white/80 px-4 py-2 text-sm font-bold text-lake-700 shadow-sm hover:bg-white">
-      📐 設計図がない？ この場で設計する →
-    </RouterLink>
+  <section class="relative overflow-hidden border-2 border-paper/20 bg-ink px-6 py-10 text-center text-paper">
+    <!-- 背景の大きな英字 (ポスターの刷り) -->
+    <span aria-hidden="true"
+          class="kicker pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 select-none text-[22vw] leading-none text-blood/25 sm:text-[160px]">Birdmen</span>
+    <div class="relative">
+      <p class="kicker text-xs text-blood">Lake Biwa · 10m Platform</p>
+      <h1 class="mt-3 font-display text-3xl leading-tight sm:text-5xl">あなたの機体は、<br class="sm:hidden" />どこまで飛ぶ？</h1>
+      <p class="mx-auto mt-4 max-w-xl text-sm text-paper/75">
+        琵琶湖・高さ 10m のプラットフォームから。機体の設計図（手描きスケッチでも OK）を投稿すると、審査員の Claude が翼や構造を採点し、推定飛行距離を計算します。
+      </p>
+      <RouterLink to="/design"
+                  class="mt-5 inline-block border-2 border-paper px-4 py-2 text-sm font-bold hover:bg-paper hover:text-ink">
+        設計図がない？ この場で設計する →
+      </RouterLink>
+    </div>
   </section>
 
-  <form class="mt-6 grid gap-5 rounded-2xl bg-white p-5 shadow-sm sm:grid-cols-2" @submit.prevent="submit">
+  <form class="mt-6 grid gap-5 flyer p-5 sm:grid-cols-2" @submit.prevent="submit">
     <div>
       <label class="mb-1 block text-sm font-semibold" for="image">設計図</label>
       <label
         for="image"
-        class="flex aspect-[4/3] cursor-pointer items-center justify-center overflow-hidden rounded-xl border-2 border-dashed text-center transition"
-        :class="dragging ? 'border-lake-500 bg-lake-50' : 'border-slate-300 hover:border-lake-500'"
+        class="flex aspect-[4/3] cursor-pointer items-center justify-center overflow-hidden rounded-sm border-2 border-dashed text-center transition"
+        :class="dragging ? 'border-blood bg-paper' : 'border-ink hover:border-blood'"
         @dragover.prevent="dragging = true"
         @dragleave="dragging = false"
         @drop.prevent="onDrop"
       >
-        <img v-if="previewUrl" :src="previewUrl" alt="選んだ設計図" class="h-full w-full bg-white object-contain" />
-        <span v-else class="px-4 text-sm text-slate-500">
+        <img v-if="previewUrl" :src="previewUrl" alt="選んだ設計図" class="h-full w-full bg-paper object-contain" />
+        <span v-else class="px-4 text-sm text-ink/60">
           <span class="block text-4xl" aria-hidden="true">📐</span>
           クリックして画像を選ぶ<br />またはここにドラッグ&amp;ドロップ<br />
           <span class="text-xs">PNG / JPEG / GIF / WebP・15MB まで</span>
@@ -100,16 +104,16 @@ onBeforeUnmount(() => { if (previewUrl.value) URL.revokeObjectURL(previewUrl.val
       </label>
       <input id="image" type="file" accept="image/png,image/jpeg,image/gif,image/webp" class="sr-only"
              @change="setFile($event.target.files[0])" />
-      <p v-if="fieldErrors.image" class="mt-1 text-sm text-red-600">{{ fieldErrors.image }}</p>
+      <p v-if="fieldErrors.image" class="mt-1 text-sm text-blood">{{ fieldErrors.image }}</p>
     </div>
 
     <div class="flex flex-col">
       <label class="mb-1 block text-sm font-semibold" for="pilot">パイロット名</label>
       <input id="pilot" v-model="pilotName" maxlength="20" placeholder="例: 琵琶湖の風"
-             class="rounded-lg border border-slate-300 px-3 py-2 focus:border-lake-500 focus:outline-none focus:ring-2 focus:ring-lake-100" />
-      <p v-if="fieldErrors.pilot_name" class="mt-1 text-sm text-red-600">{{ fieldErrors.pilot_name }}</p>
+             class="border-2 border-ink bg-paper px-3 py-2 focus:border-blood focus:outline-none focus:ring-2 focus:ring-paper-dim" />
+      <p v-if="fieldErrors.pilot_name" class="mt-1 text-sm text-blood">{{ fieldErrors.pilot_name }}</p>
 
-      <ul class="mt-4 space-y-1 text-xs text-slate-500">
+      <ul class="mt-4 space-y-1 text-xs text-ink/60">
         <li>✈️ 翼が大きく細長いほど、よく滑空します</li>
         <li>🔩 構造が弱いと空中分解することも</li>
         <li>🚲 プロペラ付きの人力機なら km 単位の大記録も！</li>
@@ -117,17 +121,17 @@ onBeforeUnmount(() => { if (previewUrl.value) URL.revokeObjectURL(previewUrl.val
       </ul>
 
       <button type="submit" :disabled="!canSubmit"
-              class="mt-auto rounded-xl bg-sun px-4 py-3 text-lg font-black text-white shadow transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40 max-sm:mt-6">
+              class="mt-auto btn-blood px-4 py-3 text-lg  disabled:cursor-not-allowed disabled:opacity-40 max-sm:mt-6">
         {{ submitting ? '審査中…' : 'テイクオフ！' }}
       </button>
-      <p v-if="error" class="mt-2 text-sm text-red-600" role="alert">{{ error }}</p>
+      <p v-if="error" class="mt-2 text-sm text-blood" role="alert">{{ error }}</p>
     </div>
   </form>
 
-  <section class="mt-6 rounded-2xl bg-white p-4 shadow-sm">
+  <section class="mt-6 flyer p-4">
     <div class="mb-2 flex items-baseline justify-between">
       <h2 class="font-bold">🏆 トップ 5</h2>
-      <RouterLink to="/ranking" class="text-sm text-lake-600 hover:underline">すべて見る</RouterLink>
+      <RouterLink to="/ranking" class="text-sm text-blood hover:underline">すべて見る</RouterLink>
     </div>
     <RankingTable :flights="top" />
   </section>

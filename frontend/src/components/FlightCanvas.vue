@@ -96,13 +96,15 @@ function render(elapsed) {
 
   // 空
   const sky = ctx.createLinearGradient(0, 0, 0, waterY)
-  sky.addColorStop(0, '#7cc4f2')
-  sky.addColorStop(1, '#d9f1ff')
+  // 夕暮れ: 煤けた空の下のほうが赤く焼ける
+  sky.addColorStop(0, '#1a1a1d')
+  sky.addColorStop(0.65, '#4a2a2a')
+  sky.addColorStop(1, '#b8452f')
   ctx.fillStyle = sky
   ctx.fillRect(0, 0, W, waterY)
 
   // 雲 (ゆっくり流れる)
-  ctx.fillStyle = 'rgba(255,255,255,0.85)'
+  ctx.fillStyle = 'rgba(237,230,214,0.18)'
   for (const c of clouds) {
     const cx = (((c.x * W - camX * pxX * 0.05 + props.windMs * elapsed * 4) % (W + 160)) + W + 160) % (W + 160) - 80
     const cy = c.y * H
@@ -114,7 +116,7 @@ function render(elapsed) {
   }
 
   // 遠くの山 (視差スクロール)
-  ctx.fillStyle = '#8fb5a3'
+  ctx.fillStyle = '#141414'
   ctx.beginPath()
   ctx.moveTo(0, waterY)
   for (let px = 0; px <= W; px += 8) {
@@ -126,11 +128,11 @@ function render(elapsed) {
 
   // 湖
   const lake = ctx.createLinearGradient(0, waterY, 0, H)
-  lake.addColorStop(0, '#2b8fd0')
-  lake.addColorStop(1, '#0c4f80')
+  lake.addColorStop(0, '#2a2e33')
+  lake.addColorStop(1, '#0b0c0e')
   ctx.fillStyle = lake
   ctx.fillRect(0, waterY, W, H - waterY)
-  ctx.strokeStyle = 'rgba(255,255,255,0.35)'
+  ctx.strokeStyle = 'rgba(237,230,214,0.22)'
   ctx.lineWidth = 1.5
   for (let row = 0; row < 4; row++) {
     const y = waterY + 10 + row * ((H - waterY) / 4)
@@ -150,31 +152,31 @@ function render(elapsed) {
   for (let m = Math.ceil(camX / step) * step; m < camX + viewMeters + step; m += step) {
     if (m <= 0) continue
     const x = sx(m)
-    ctx.fillStyle = '#ef4444'
+    ctx.fillStyle = '#c8102e'
     ctx.beginPath()
     ctx.arc(x, waterY + 4, 5, 0, Math.PI * 2)
     ctx.fill()
-    ctx.fillStyle = 'rgba(255,255,255,0.9)'
+    ctx.fillStyle = 'rgba(237,230,214,0.9)'
     ctx.fillText(formatDistance(m).replace('.00', ''), x, waterY + 22)
   }
 
   // プラットフォーム (高さ 10m)
   if (sx(0) > -40) {
-    ctx.fillStyle = '#6b4f2c'
+    ctx.fillStyle = '#3a3633'
     for (const lx of [-8, -1]) ctx.fillRect(sx(lx), sy(10), Math.max(3, 0.6 * pxX), 10 * pxY)
-    ctx.fillStyle = '#e5e7eb'
+    ctx.fillStyle = '#ede6d6'
     ctx.fillRect(sx(-10), sy(10) - 6, (10) * pxX, 6)
-    ctx.fillStyle = '#f59e0b'
+    ctx.fillStyle = '#c8102e'
     ctx.fillRect(sx(-10), sy(10) - 8, 10 * pxX, 3)
   }
 
   // ゴール地点の旗 (着水後)
   if (t >= 1) {
     const fx = sx(props.distance)
-    ctx.strokeStyle = '#334155'
+    ctx.strokeStyle = '#ede6d6'
     ctx.lineWidth = 2
     ctx.beginPath(); ctx.moveTo(fx, waterY); ctx.lineTo(fx, waterY - 40); ctx.stroke()
-    ctx.fillStyle = '#f59e0b'
+    ctx.fillStyle = '#c8102e'
     ctx.beginPath(); ctx.moveTo(fx, waterY - 40); ctx.lineTo(fx + 22, waterY - 33); ctx.lineTo(fx, waterY - 26); ctx.fill()
   }
 
@@ -192,7 +194,7 @@ function render(elapsed) {
   const size = Math.max(56, Math.min(110, W * 0.14))
   if (t < 1 && sprite?.complete && sprite.naturalWidth) {
     // 水面の影
-    ctx.fillStyle = 'rgba(0,0,0,0.18)'
+    ctx.fillStyle = 'rgba(0,0,0,0.45)'
     ctx.beginPath()
     ctx.ellipse(px, waterY + 3, size * 0.4 * (1 - pos.y / 30), 3, 0, 0, Math.PI * 2)
     ctx.fill()
@@ -204,7 +206,7 @@ function render(elapsed) {
     ctx.translate(px, py - h * 0.3)
     ctx.rotate(angle)
     if (props.failure === 'spiral') ctx.scale(Math.cos(elapsed * 6) * 0.6 + 0.4 * Math.sign(Math.cos(elapsed * 6) || 1), 1)
-    ctx.fillStyle = 'rgba(255,255,255,0.92)'
+    ctx.fillStyle = 'rgba(237,230,214,0.95)'
     if (broken) {
       // 空中分解: 左右に割れて離れていく
       const gap = (t - 0.3) * 60
@@ -293,18 +295,18 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="wrap" class="relative overflow-hidden rounded-2xl shadow-sm">
+  <div ref="wrap" class="relative overflow-hidden border-2 border-ink">
     <canvas ref="canvas" class="block w-full" aria-label="飛行アニメーション" role="img"></canvas>
-    <div class="pointer-events-none absolute left-3 top-3 rounded-lg bg-white/85 px-3 py-1.5 font-mono shadow">
-      <div class="text-xs text-slate-500">飛行距離</div>
-      <div class="text-2xl font-black tabular-nums text-lake-900">{{ formatDistance(shownDistance) }}</div>
-      <div class="text-xs tabular-nums text-slate-500">高度 {{ shownAltitude.toFixed(1) }} m</div>
+    <div class="pointer-events-none absolute left-3 top-3 border-l-4 border-blood bg-ink/85 px-3 py-1.5 text-paper">
+      <div class="kicker text-[10px] text-paper/60">Distance</div>
+      <div class="font-rock text-3xl tracking-wide tabular-nums">{{ formatDistance(shownDistance) }}</div>
+      <div class="text-xs tabular-nums text-paper/60">高度 {{ shownAltitude.toFixed(1) }} m</div>
     </div>
-    <div class="pointer-events-none absolute right-3 top-3 rounded-lg bg-white/85 px-3 py-1 text-xs shadow">
+    <div class="pointer-events-none absolute right-3 top-3 bg-ink/85 px-3 py-1 text-xs text-paper">
       {{ windMs >= 0 ? '追い風' : '向かい風' }} {{ Math.abs(windMs).toFixed(1) }} m/s
     </div>
     <button v-if="!done" type="button" @click="skip"
-            class="absolute bottom-3 right-3 rounded-full bg-black/40 px-3 py-1 text-xs text-white hover:bg-black/60">
+            class="absolute bottom-3 right-3 border border-paper/60 bg-ink/60 px-3 py-1 text-xs text-paper hover:bg-ink">
       スキップ ⏭
     </button>
   </div>
