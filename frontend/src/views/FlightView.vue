@@ -144,10 +144,11 @@ function replay() {
             <dl class="space-y-2">
               <div v-for="(label, key) in SCORE_LABELS" :key="key" class="flex items-center gap-2 text-sm">
                 <dt class="w-24 shrink-0 text-ink/60">{{ label }}</dt>
-                <dd class="h-3 flex-1 overflow-hidden bg-paper-dim">
+                <dd v-if="key === 'propulsion' && flight.aircraft_type === 'glider'" class="text-ink/60">対象外（滑空機）</dd>
+                <dd v-else class="h-3 flex-1 overflow-hidden bg-paper-dim">
                   <div class="h-full bg-blood" :style="{ width: `${(ev.scores?.[key] ?? 0) * 10}%` }"></div>
                 </dd>
-                <span class="w-6 text-right font-mono tabular-nums">{{ ev.scores?.[key] ?? 0 }}</span>
+                <span v-if="key !== 'propulsion' || flight.aircraft_type !== 'glider'" class="w-6 text-right font-mono tabular-nums">{{ ev.scores?.[key] ?? 0 }}</span>
               </div>
             </dl>
             <img :src="flight.image_url" alt="投稿された設計図" class="mt-4 max-h-56 w-full border-2 border-ink bg-paper object-contain" />
