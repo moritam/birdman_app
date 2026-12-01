@@ -97,7 +97,7 @@ const emptyMessage = computed(() => {
     <RankingTable v-else :flights="flights" :empty-message="emptyMessage" :class="{ 'opacity-50': loading }" />
   </section>
   <p class="mt-4 text-xs text-steel">
-    記録をタップすると、そのフライトをもう一度見られます。
+    記録を選ぶと、そのフライトをもう一度見られます。
     <template v-if="mine">順位は、選んだ期間・機体の中での順位です。</template>
   </p>
 </template>

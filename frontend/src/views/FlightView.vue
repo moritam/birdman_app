@@ -82,8 +82,8 @@ function replay() {
   <p v-else-if="!flight" class="p-8 text-center text-steel">読み込み中…</p>
 
   <template v-else>
-    <div class="mb-3 flex items-baseline justify-between gap-2">
-      <h1 class="page-title truncate text-2xl">{{ flight.design_name }}</h1>
+    <div class="mb-3 flex items-baseline justify-between gap-x-2 gap-y-1 max-sm:flex-col">
+      <h1 class="page-title min-w-0 break-words text-2xl">{{ flight.design_name }}</h1>
       <span class="shrink-0 text-sm text-steel">パイロット: {{ flight.pilot_name }}</span>
     </div>
 
@@ -127,13 +127,13 @@ function replay() {
             <p class="whitespace-pre-wrap text-sm leading-relaxed">{{ ev.judge_comment }}</p>
             <div v-if="ev.strengths?.length" class="mt-4">
               <h3 class="text-xs font-semibold text-emerald-700">良い点</h3>
-              <ul class="mt-1 list-inside list-disc text-sm">
+              <ul class="mt-1 list-outside list-disc space-y-1 pl-5 text-sm">
                 <li v-for="s in ev.strengths" :key="s">{{ s }}</li>
               </ul>
             </div>
             <div v-if="ev.weaknesses?.length" class="mt-3">
               <h3 class="text-xs font-semibold text-rose-700">改善点</h3>
-              <ul class="mt-1 list-inside list-disc text-sm">
+              <ul class="mt-1 list-outside list-disc space-y-1 pl-5 text-sm">
                 <li v-for="s in ev.weaknesses" :key="s">{{ s }}</li>
               </ul>
             </div>
@@ -150,7 +150,7 @@ function replay() {
                 <span class="w-6 text-right font-mono tabular-nums">{{ ev.scores?.[key] ?? 0 }}</span>
               </div>
             </dl>
-            <img :src="flight.image_url" alt="投稿された設計図" class="mt-4 max-h-56 w-full border-2 border-ink bg-paper bg-paper object-contain" />
+            <img :src="flight.image_url" alt="投稿された設計図" class="mt-4 max-h-56 w-full border-2 border-ink bg-paper object-contain" />
           </div>
         </div>
 
