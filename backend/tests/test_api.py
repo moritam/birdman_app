@@ -424,3 +424,80 @@ def test_admin_stats_days_is_clamped(tmp_path):
     for days in (0, 100000):
         res = client.get(f"/api/admin/stats?days={days}", headers={"Authorization": "Bearer secret"})
         assert res.status_code == 200
+
+
+# --- シーズン制と殿堂入り ---
+
+def _month_ago(n: int) -> str:
+    """n か月前の月の 15 日 (UTC) の created_at。"""
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    index = now.year * 12 + now.month - 1 - n
+    return f"{index // 12:04d}-{index % 12 + 1:02d}-15T12:00:00+00:00"
+
+
+def _season_of(created_at: str) -> str:
+    return created_at[:7]
+
+
+@pytest.fixture
+def season_setup(tmp_path):
+    """先々月 3 件・先月 12 件・今月 2 件の記録を持つクライアントと、その id を返す。"""
+    import sqlite3
+    client = TestClient(create_app(data_dir=tmp_path, judge=FakeJudge(), rate_limit=0, admin_token="secret"))
+    ids = [post(client, name=f"P{i}", image=make_png((i * 10, 90, 160))).json()["id"] for i in range(17)]
+    groups = {2: ids[:3], 1: ids[3:15], 0: ids[15:]}
+    with sqlite3.connect(tmp_path / "birdman.sqlite") as db:
+        for months, group in groups.items():
+            for n, flight_id in enumerate(group):
+                db.execute("UPDATE flights SET created_at = ?, distance_m = ? WHERE id = ?",
+                           (_month_ago(months), 100.0 + n * 10 + months * 1000, flight_id))
+    return client, groups
+
+
+def test_hall_of_fame_closes_past_seasons_with_top_records(season_setup):
+    client, groups = season_setup
+    body = client.get("/api/hall-of-fame").json()
+    assert [s["season"] for s in body] == [_season_of(_month_ago(1)), _season_of(_month_ago(2))]  # 今月は無い・新しい順
+    last_month, two_months_ago = body
+    assert len(last_month["entries"]) == 10  # 12 件のうち上位 10 件
+    distances = [e["distance_m"] for e in last_month["entries"]]
+    assert distances == sorted(distances, reverse=True)
+    assert [e["rank"] for e in last_month["entries"]] == list(range(1, 11))
+    assert last_month["entries"][0]["id"] == groups[1][-1]
+    assert len(two_months_ago["entries"]) == 3
+
+
+def test_hall_of_fame_is_idempotent(season_setup):
+    client, _ = season_setup
+    first = client.get("/api/hall-of-fame").json()
+    assert client.get("/api/hall-of-fame").json() == first
+
+
+def test_season_ranking_has_only_this_months_records(season_setup):
+    client, groups = season_setup
+    flights = client.get("/api/flights?period=season").json()
+    assert sorted(f["id"] for f in flights) == sorted(groups[0])
+    assert [f["rank"] for f in flights] == [1, 2]
+
+
+def test_closing_seasons_keeps_all_time_ranking(season_setup):
+    client, _ = season_setup
+    client.get("/api/hall-of-fame")
+    assert len(client.get("/api/flights?limit=100").json()) == 17
+
+
+def test_admin_close_seasons(season_setup, tmp_path):
+    client, _ = season_setup
+    assert client.post("/api/admin/seasons/close").status_code == 401
+    assert client.post("/api/admin/seasons/close", headers={"Authorization": "Bearer wrong"}).status_code == 401
+    res = client.post("/api/admin/seasons/close", headers={"Authorization": "Bearer secret"})
+    assert res.status_code == 200
+    assert res.json() == {"closed": [_season_of(_month_ago(2)), _season_of(_month_ago(1))]}
+    # 2 回目は締めるものが無い
+    again = client.post("/api/admin/seasons/close", headers={"Authorization": "Bearer secret"})
+    assert again.json() == {"closed": []}
+
+
+def test_admin_close_seasons_is_disabled_without_token(client):
+    assert client.post("/api/admin/seasons/close").status_code == 404

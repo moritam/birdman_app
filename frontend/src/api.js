@@ -33,11 +33,16 @@ export async function getFlight(id) {
   return cache.get(String(id)) ?? request(`/api/flights/${id}`)
 }
 
-// filters: { period: 'all' | 'week' | 'month', type: 'glider' | 'human_powered_prop', pilot, glyph: true }
+// filters: { period: 'all' | 'season' | 'week' | 'month', type: 'glider' | 'human_powered_prop', pilot, glyph: true }
 export function getRanking(limit = 50, filters = {}) {
   const params = new URLSearchParams({ limit })
   for (const [k, v] of Object.entries(filters)) if (v && v !== 'all') params.set(k, v)
   return request(`/api/flights?${params}`)
+}
+
+// 殿堂入り: [{ season: 'YYYY-MM', entries: [記録...] }] (新しいシーズンから)
+export function getHallOfFame() {
+  return request('/api/hall-of-fame')
 }
 
 // 運営用の計器盤の数字。運営者トークンが違うと status 401 の Error になる

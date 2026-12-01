@@ -34,6 +34,15 @@ CREATE TABLE IF NOT EXISTS stats_events (
     model TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
 );
+
+-- 殿堂入り。終了したシーズン (記録の created_at の年月 'YYYY-MM') の上位記録を固定保存する
+CREATE TABLE IF NOT EXISTS hall_of_fame (
+    season TEXT NOT NULL,
+    flight_id INTEGER NOT NULL,
+    rank INTEGER NOT NULL,
+    inducted_at TEXT NOT NULL,
+    PRIMARY KEY (season, flight_id)
+);
 """
 
 # 列を足すときは、既存のデータベースにもここで追加する (CREATE TABLE IF NOT EXISTS は既存の表を変えないため)
@@ -46,6 +55,19 @@ INDEXES = """
 CREATE INDEX IF NOT EXISTS idx_flights_image_key ON flights (image_key);
 CREATE INDEX IF NOT EXISTS idx_flights_created_at ON flights (created_at);
 """
+
+
+def season_of(moment: datetime) -> str:
+    """シーズン名 ('YYYY-MM', UTC)。"""
+    return moment.astimezone(timezone.utc).strftime("%Y-%m")
+
+
+def season_bounds(season: str) -> tuple[str, str]:
+    """シーズンの開始 (その月 1 日 0 時) と終了 (翌月 1 日 0 時) を、created_at と比べられる ISO 形式で返す。"""
+    year, month = (int(x) for x in season.split("-"))
+    start = datetime(year, month, 1, tzinfo=timezone.utc)
+    end = datetime(year + month // 12, month % 12 + 1, 1, tzinfo=timezone.utc)
+    return start.isoformat(timespec="seconds"), end.isoformat(timespec="seconds")
 
 
 class FlightStore:
@@ -183,9 +205,49 @@ class FlightStore:
             total = conn.execute("SELECT COUNT(*) FROM flights").fetchone()[0]
         return self._to_dict(row, detail=True) | {"rank": rank, "total": total}
 
-    def ranking(self, limit: int, *, since: str | None = None, aircraft_type: str | None = None,
+    def close_season(self, season: str, top_n: int = 10) -> list[dict]:
+        """そのシーズンの上位 top_n 件を殿堂入りにする (すでに入っている記録はそのまま)。入った記録を返す。"""
+        since, until = season_bounds(season)
+        top = self.ranking(top_n, since=since, until=until)
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        with self._conn() as conn:
+            conn.executemany(
+                "INSERT OR IGNORE INTO hall_of_fame (season, flight_id, rank, inducted_at) VALUES (?, ?, ?, ?)",
+                [(season, f["id"], f["rank"], now) for f in top],
+            )
+        return top
+
+    def close_elapsed_seasons(self) -> list[str]:
+        """今月より前で、まだ殿堂入りが 1 件も無いシーズンをすべて締める。締めたシーズンを古い順に返す。"""
+        current = season_of(datetime.now(timezone.utc))
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT DISTINCT substr(created_at, 1, 7) AS season FROM flights"
+                " WHERE substr(created_at, 1, 7) < ?"
+                " AND substr(created_at, 1, 7) NOT IN (SELECT season FROM hall_of_fame)"
+                " ORDER BY season", (current,)).fetchall()
+        seasons = [r["season"] for r in rows]
+        for season in seasons:
+            self.close_season(season)
+        return seasons
+
+    def hall_of_fame(self) -> list[dict]:
+        """殿堂入りの記録をシーズンの新しい順に返す。entries は順位順。削除された記録は含めない。"""
+        with self._conn() as conn:
+            rows = conn.execute(
+                """SELECT f.*, h.season AS season, h.rank AS hof_rank
+                   FROM hall_of_fame h JOIN flights f ON f.id = h.flight_id
+                   ORDER BY h.season DESC, h.rank ASC, f.id ASC""").fetchall()
+        seasons: list[dict] = []
+        for row in rows:
+            if not seasons or seasons[-1]["season"] != row["season"]:
+                seasons.append({"season": row["season"], "entries": []})
+            seasons[-1]["entries"].append(self._to_dict(row, detail=False) | {"rank": row["hof_rank"]})
+        return seasons
+
+    def ranking(self, limit: int, *, since: str | None = None, until: str | None = None, aircraft_type: str | None = None,
                 pilot: str | None = None, glyph_only: bool = False) -> list[dict]:
-        """距離の順位表。since (ISO 形式の日時) 以降・機体の種類・「文字から設計」で絞った中で順位を付ける。
+        """距離の順位表。since (ISO 形式の日時) 以降・until より前・機体の種類・「文字から設計」で絞った中で順位を付ける。
 
         pilot を指定すると、その順位のまま、そのパイロットの記録だけを返す。
         """
@@ -193,6 +255,9 @@ class FlightStore:
         if since:
             where.append("created_at >= ?")
             params.append(since)
+        if until:
+            where.append("created_at < ?")
+            params.append(until)
         if aircraft_type:
             where.append("aircraft_type = ?")
             params.append(aircraft_type)

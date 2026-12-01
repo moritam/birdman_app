@@ -1,10 +1,12 @@
 """鳥人間コンテスト風アプリの API サーバー。
 
 POST   /api/flights          設計図を投稿して飛行 (審査 → 距離計算 → 記録)
-GET    /api/flights          ランキング (距離の降順。period=week|month・type・pilot・glyph で絞り込める)
+GET    /api/flights          ランキング (距離の降順。period=week|month|season・type・pilot・glyph で絞り込める)
 GET    /api/flights/{id}     飛行記録の詳細 (アニメーション用の経路・講評を含む)
 GET    /api/flights/{id}/card.png  シェア用のカード画像 (SNS のプレビューに使う)
 DELETE /api/flights/{id}     記録の削除 (運営者用。BIRDMAN_ADMIN_TOKEN が必要)
+GET    /api/hall-of-fame     殿堂入り (終わったシーズンの上位 10 件。呼ぶと過去のシーズンを自動で締める)
+POST   /api/admin/seasons/close  終わったシーズンを今すぐ締める (運営者用)
 GET    /api/admin/stats      運営用の計器盤の数字 (日ごとの投稿・審査・キャッシュ命中。同じトークンが必要)
 GET    /api/health           死活監視用
 GET    /uploads/{file}       投稿された設計図の画像
@@ -32,7 +34,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import ogp
 from .card import render_card
-from .db import FlightStore
+from .db import FlightStore, season_bounds, season_of
 from .glyph import is_single_glyph
 from .images import CleanImage, InvalidImage, sanitize
 from .judge import JUDGE_VERSION, Judge, JudgeError, default_judge
@@ -215,15 +217,22 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
         return flight
 
     @app.get("/api/flights")
-    def ranking(limit: int = 50, period: Literal["all", "week", "month"] = "all",
+    def ranking(limit: int = 50, period: Literal["all", "week", "month", "season"] = "all",
                 type: Literal["glider", "human_powered_prop", "other"] | None = None,
                 pilot: str | None = None, glyph: bool = False):
-        since = None
-        if period != "all":
+        since = until = None
+        if period == "season":  # 今月 (UTC) の大会
+            since, until = season_bounds(season_of(datetime.now(timezone.utc)))
+        elif period != "all":
             days = PERIOD_DAYS[period]
             since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
-        return store.ranking(max(1, min(limit, 200)), since=since, aircraft_type=type,
+        return store.ranking(max(1, min(limit, 200)), since=since, until=until, aircraft_type=type,
                              pilot=(pilot or "").strip() or None, glyph_only=glyph)
+
+    @app.get("/api/hall-of-fame")
+    def hall_of_fame():
+        store.close_elapsed_seasons()  # 終わった月はここで自動的に締める
+        return store.hall_of_fame()
 
     @app.get("/api/flights/{flight_id}")
     def get_flight(flight_id: int):
@@ -256,6 +265,11 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
     def admin_stats(days: int = 30, authorization: str = Header("")):
         require_admin(authorization)
         return store.stats(max(1, min(days, 366)))
+
+    @app.post("/api/admin/seasons/close", include_in_schema=False)
+    def admin_close_seasons(authorization: str = Header("")):
+        require_admin(authorization)
+        return {"closed": store.close_elapsed_seasons()}
 
     @app.get("/api/health", include_in_schema=False)
     def health():

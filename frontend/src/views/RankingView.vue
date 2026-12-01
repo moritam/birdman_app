@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { getRanking } from '../api.js'
+import { getHallOfFame, getRanking } from '../api.js'
 import RankingTable from '../components/RankingTable.vue'
 
 const route = useRoute()
@@ -9,6 +9,7 @@ const router = useRouter()
 
 const PERIODS = [
   { value: 'all', label: 'すべて', en: 'All Time' },
+  { value: 'season', label: '今月の大会', en: 'Season' },
   { value: 'month', label: '直近 30 日', en: 'Month' },
   { value: 'week', label: '直近 7 日', en: 'Week' },
 ]
@@ -53,6 +54,14 @@ watch([period, type, mine, glyphOnly], async () => {
   }
 }, { immediate: true })
 
+// 殿堂入り (読み込みに失敗しても、ランキングの表示は妨げない)
+const hallOfFame = ref([])
+getHallOfFame().then((list) => { hallOfFame.value = list }).catch(() => {})
+const seasonLabel = (season) => {
+  const [year, month] = season.split('-')
+  return `${year}年${Number(month)}月シーズン`
+}
+
 const emptyMessage = computed(() => {
   if (mine.value) return `パイロット「${myName}」の記録は、この条件ではまだありません。`
   if (period.value !== 'all' || type.value !== 'all' || glyphOnly.value) return 'この条件の記録はまだありません。最初の 1 機になりましょう！'
@@ -95,6 +104,14 @@ const emptyMessage = computed(() => {
     <p v-if="loading && !flights.length" class="py-8 text-center text-ink/60">読み込み中…</p>
     <p v-else-if="error" class="py-8 text-center text-blood">{{ error }}</p>
     <RankingTable v-else :flights="flights" :empty-message="emptyMessage" :class="{ 'opacity-50': loading }" />
+  </section>
+  <section v-if="hallOfFame.length" class="mt-8">
+    <p class="kicker text-xs text-blood">Hall of Fame</p>
+    <h2 class="page-title mb-3 mt-1 text-2xl">殿堂入り</h2>
+    <div v-for="s in hallOfFame" :key="s.season" class="flyer mb-4 p-3">
+      <h3 class="mb-1 font-bold text-ink">{{ seasonLabel(s.season) }}</h3>
+      <RankingTable :flights="s.entries" />
+    </div>
   </section>
   <p class="mt-4 text-xs text-steel">
     記録をタップすると、そのフライトをもう一度見られます。
