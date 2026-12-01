@@ -9,6 +9,7 @@
       </div>
       <p class="mt-4 font-display">審査員が設計図をチェック中…</p>
       <p class="mt-1 text-sm text-ink/60">翼の形、重心、構造を見ています。30 秒ほどかかることがあります。</p>
+      <slot />
     </div>
   </div>
 </template>

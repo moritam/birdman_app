@@ -4,6 +4,7 @@ import FlightView from './views/FlightView.vue'
 import RankingView from './views/RankingView.vue'
 import DesignView from './views/DesignView.vue'
 import PilotView from './views/PilotView.vue'
+import JobView from './views/JobView.vue'
 import AdminView from './views/AdminView.vue'
 
 const router = createRouter({
@@ -14,6 +15,7 @@ const router = createRouter({
     { path: '/design', name: 'design', component: DesignView },
     { path: '/ranking', name: 'ranking', component: RankingView },
     { path: '/pilots/:name', name: 'pilot', component: PilotView, props: true },
+    { path: '/jobs/:jobId', name: 'job', component: JobView, props: true },
     { path: '/admin', name: 'admin', component: AdminView },
   ],
   scrollBehavior: () => ({ top: 0 }),

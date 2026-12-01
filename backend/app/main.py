@@ -1,6 +1,8 @@
 """鳥人間コンテスト風アプリの API サーバー。
 
 POST   /api/flights          設計図を投稿して飛行 (審査 → 距離計算 → 記録)
+POST   /api/flight-jobs      非同期の投稿 (すぐ job_id を返し、裏で審査する)
+GET    /api/flight-jobs/{job_id}  審査の状態 (judging|done|error) と結果の取得 (ポーリング用)
 GET    /api/flights          ランキング (距離の降順。period=week|month|season・type・pilot・glyph で絞り込める)
 GET    /api/flights/{id}     飛行記録の詳細 (アニメーション用の経路・講評を含む)
 GET    /api/flights/{id}/card.png  シェア用のカード画像 (SNS のプレビューに使う)
@@ -27,7 +29,7 @@ from pathlib import Path
 from typing import Literal
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -50,9 +52,20 @@ logger = logging.getLogger(__name__)
 # スマホ写真がそのまま投稿できる大きさ。Claude に送る前に images.sanitize で縮小する
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 MAX_NAME_LEN = 20
+# メモリに残す審査ジョブの上限 (超えたら古いものから消す)
+MAX_JOBS = 200
 FLIGHT_PAGE = re.compile(r"flights/(\d+)/?")
 # ランキングの期間 (直近の日数)
 PERIOD_DAYS = {"week": 7, "month": 30}
+
+
+class SubmissionError(Exception):
+    """投稿の処理 (審査・記録) の失敗。detail は HTTP 応答の detail と同じ形。"""
+
+    def __init__(self, status_code: int, detail: dict) -> None:
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
 
 
 class RateLimiter:
@@ -100,6 +113,7 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
     client_ip_header = (client_ip_header if client_ip_header is not None
                         else os.environ.get("BIRDMAN_CLIENT_IP_HEADER", "")).strip()
     judge_instance: Judge | None = judge
+    jobs: dict[str, dict] = {}  # 非同期審査のジョブ (job_id → 状態)
 
     def get_judge() -> Judge:
         nonlocal judge_instance
@@ -125,14 +139,10 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
 
     app = FastAPI(title="Birdman Contest API")
 
-    @app.post("/api/flights", status_code=201)
-    async def create_flight(
-        request: Request,
-        pilot_name: str = Form(""),
-        glyph: str = Form(""),
-        image: UploadFile | None = File(None),
-        judge: Judge = Depends(get_judge),
-    ):
+    async def validate_submission(request: Request, pilot_name: str, glyph: str,
+                                  image: UploadFile | None) -> tuple[str, str, CleanImage]:
+        """投稿の入力検査とレート制限。同期の POST /api/flights と非同期の POST /api/flight-jobs で共通。
+        問題があれば HTTPException (422 / 429) を投げる。"""
         pilot_name = pilot_name.strip()
         errors = {}
         if not pilot_name:
@@ -169,6 +179,11 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
                 "error": "投稿が多すぎます。1 時間ほど待ってからもう一度お試しください。"})
 
         assert clean is not None
+        return pilot_name, glyph, clean
+
+    def process_submission(pilot_name: str, glyph: str, clean: CleanImage, judge: Judge) -> dict:
+        """審査 → 飛行 → 画像保存 → 記録。時間のかかる同期処理なので、スレッドプールで呼ぶこと。
+        失敗は SubmissionError (detail は HTTP 応答の detail と同じ形)。"""
         judge_version = getattr(judge, "version", JUDGE_VERSION)
         key = image_key(clean, judge_version)
         # 同じ画像は同じ審査結果・同じ飛行にする (運だけを狙った連投を防ぎ、API 料金も節約する)
@@ -177,16 +192,15 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
             store.record_event("cache_hit", judge_version)
         else:
             try:
-                # Claude の審査は数十秒かかる同期処理なので、別スレッドで実行して
-                # その間も他のリクエスト (ランキング表示など) に応答できるようにする
-                evaluation = await run_in_threadpool(judge.evaluate, clean.data, clean.media_type)
+                # Claude の審査は数十秒かかる
+                evaluation = judge.evaluate(clean.data, clean.media_type)
             except JudgeError as e:
-                raise HTTPException(status_code=502, detail={"error": str(e)}) from e
+                raise SubmissionError(502, {"error": str(e)}) from e
             store.record_event("judge", judge_version)
 
         if evaluation.get("is_appropriate") is False:
             logger.info("rejected inappropriate image (key=%s)", key[:12])
-            raise HTTPException(status_code=422, detail={"errors": {
+            raise SubmissionError(422, {"errors": {
                 "image": "この画像は公開ランキングに載せられないため、投稿できません。"}})
 
         result = simulate(evaluation, seed=int(key[:16], 16))
@@ -195,7 +209,7 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
         (upload_dir / image_file).write_bytes(clean.data)
 
         # 見た目の近さ用のハッシュ (拡大や再圧縮をした「ほぼ同じ絵」を見つけるため)
-        phash_value = await run_in_threadpool(dhash, clean.data)
+        phash_value = dhash(clean.data)
 
         flight_id = store.insert(
             pilot_name=pilot_name,
@@ -215,6 +229,63 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
         if similar and similar["hamming"] <= NEAR_DUPLICATE_MAX_HAMMING:
             flight["similar_to"] = similar
         return flight
+
+    @app.post("/api/flights", status_code=201)
+    async def create_flight(
+        request: Request,
+        pilot_name: str = Form(""),
+        glyph: str = Form(""),
+        image: UploadFile | None = File(None),
+        judge: Judge = Depends(get_judge),
+    ):
+        pilot_name, glyph, clean = await validate_submission(request, pilot_name, glyph, image)
+        try:
+            # 審査は同期処理なので別スレッドで実行し、その間も他のリクエストに応答できるようにする
+            return await run_in_threadpool(process_submission, pilot_name, glyph, clean, judge)
+        except SubmissionError as e:
+            raise HTTPException(status_code=e.status_code, detail=e.detail) from e
+
+    def run_job(job_id: str, pilot_name: str, glyph: str, clean: CleanImage, judge: Judge) -> None:
+        """裏で審査して jobs を更新する (通常の def なので FastAPI がスレッドプールで実行する)。"""
+        job = jobs[job_id]
+        try:
+            job["flight"] = process_submission(pilot_name, glyph, clean, judge)
+            job["status"] = "done"
+        except SubmissionError as e:
+            # 利用者向けの文言を取り出す (JudgeError は detail.error、不適切画像は detail.errors.image)
+            job["error"] = e.detail.get("error") or e.detail.get("errors", {}).get("image") or "審査に失敗しました。"
+            job["status"] = "error"
+        except Exception:  # 想定外の失敗でも「審査中」のまま固まらないようにする
+            logger.exception("flight job %s failed", job_id)
+            job["error"] = "審査中に問題が起きました。もう一度お試しください。"
+            job["status"] = "error"
+
+    @app.post("/api/flight-jobs", status_code=202)
+    async def create_flight_job(
+        request: Request,
+        background_tasks: BackgroundTasks,
+        pilot_name: str = Form(""),
+        glyph: str = Form(""),
+        image: UploadFile | None = File(None),
+        judge: Judge = Depends(get_judge),
+    ):
+        # 入力検査とレート制限は同期の POST /api/flights と同じ (エラーもその場で返す)
+        pilot_name, glyph, clean = await validate_submission(request, pilot_name, glyph, image)
+        job_id = uuid.uuid4().hex
+        jobs[job_id] = {"status": "judging", "flight": None, "error": None}
+        # 単一インスタンス前提のメモリ内管理。再起動で消え、複数台構成では共有されない。
+        # 増え続けないよう、上限を超えたら古いものから消す (dict は挿入順)
+        while len(jobs) > MAX_JOBS:
+            del jobs[next(iter(jobs))]
+        background_tasks.add_task(run_job, job_id, pilot_name, glyph, clean, judge)
+        return {"job_id": job_id, "status": "judging"}
+
+    @app.get("/api/flight-jobs/{job_id}")
+    def get_flight_job(job_id: str):
+        job = jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail={"error": "審査の受付が見つかりません。"})
+        return {"job_id": job_id, **job}
 
     @app.get("/api/flights")
     def ranking(limit: int = 50, period: Literal["all", "week", "month", "season"] = "all",

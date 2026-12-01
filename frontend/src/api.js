@@ -29,6 +29,26 @@ export async function createFlight(pilotName, imageFile, glyph = '') {
   return flight
 }
 
+// 非同期の投稿: すぐ { job_id, status: 'judging' } が返る。審査の結果は getFlightJob で取りに行く。
+// 入力の誤りなどは createFlight と同じ形の Error になる
+export function createFlightJob(pilotName, imageFile, glyph = '') {
+  const form = new FormData()
+  form.append('pilot_name', pilotName)
+  if (glyph) form.append('glyph', glyph)
+  form.append('image', imageFile)
+  return request('/api/flight-jobs', { method: 'POST', body: form })
+}
+
+// { job_id, status: 'judging' | 'done' | 'error', flight, error }。無い job_id は status 404 の Error
+export function getFlightJob(jobId) {
+  return request(`/api/flight-jobs/${encodeURIComponent(jobId)}`)
+}
+
+// ジョブ完了後に、結果画面で同じ記録を再取得しないよう cache に入れる
+export function primeFlightCache(flight) {
+  cache.set(String(flight.id), flight)
+}
+
 export async function getFlight(id) {
   return cache.get(String(id)) ?? request(`/api/flights/${id}`)
 }
