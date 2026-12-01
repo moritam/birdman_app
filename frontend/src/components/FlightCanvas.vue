@@ -4,7 +4,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { formatDistance } from '../api.js'
 import {
-  BREAKUP_AT, RUNUP_SEC, SPLASH_SEC, commentary, currentLine, debris, flightDuration, positionAt, progress, samplePath,
+  BREAKUP_AT, RUNUP_SEC, SPLASH_SEC, commentary, currentLine, debris, flightDuration, positionAt, prefersReducedMotion, progress, samplePath, timeScale,
 } from '../flight.js'
 
 const props = defineProps({
@@ -36,6 +36,7 @@ const lineIndex = ref(-1)
 const caption = computed(() => script[lineIndex.value] ?? null)
 
 let ctx, W, H, raf, startTime, sprite, ghostSprite
+let scale = 1 // アニメーションの時間の倍率 (動きを減らす設定では大きくして一瞬で終える)
 let lastElapsed = 0
 let splash = []
 // 雲文字: 機体が一定の間隔 (画面上の px) 進むたびに、その位置に文字を残す
@@ -73,7 +74,8 @@ function niceStep(raw) {
 
 function frame(now) {
   if (!startTime) startTime = now
-  lastElapsed = Math.min((now - startTime) / 1000, TOTAL_SEC)
+  // 実経過時間に倍率を掛けてから描く (位置計算や実況は経過秒だけを見るので変わらない)
+  lastElapsed = Math.min(((now - startTime) / 1000) * scale, TOTAL_SEC)
   render(lastElapsed)
   if (lastElapsed < TOTAL_SEC) {
     raf = requestAnimationFrame(frame)
@@ -394,7 +396,7 @@ function finish() {
 
 // 最後の場面まで飛ばす
 function skip() {
-  startTime = performance.now() - (TOTAL_SEC - 0.6) * 1000
+  startTime = performance.now() - ((TOTAL_SEC - 0.6) * 1000) / scale
 }
 
 function loadImage(src) {
@@ -411,11 +413,9 @@ onMounted(() => {
   window.addEventListener('resize', resize)
   sprite = loadImage(props.imageUrl)
   if (props.ghost) ghostSprite = loadImage(props.ghost.imageUrl)
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  raf = requestAnimationFrame((now) => {
-    if (reduce) startTime = now - (RUNUP_SEC + flightSec) * 1000
-    frame(now)
-  })
+  // 動きを減らす設定なら、全体が 1 秒未満で終わるよう時間を早送りする
+  scale = timeScale(prefersReducedMotion())
+  raf = requestAnimationFrame(frame)
 })
 
 onBeforeUnmount(() => {

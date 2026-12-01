@@ -86,3 +86,14 @@ export function debris(seed, count = 10) {
     w: 4 + rand() * 10, h: 2 + rand() * 4,
   }))
 }
+
+/** アニメーションの時間の進み倍率。動きを減らす設定では 20 倍速にして 1 秒未満で終わらせる。 */
+export function timeScale(reducedMotion) {
+  return reducedMotion ? 20 : 1
+}
+
+/** OS / ブラウザの「視覚効果を減らす」設定が有効か。window が無い環境 (テストなど) では false。 */
+export function prefersReducedMotion() {
+  if (typeof window === 'undefined') return false
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}

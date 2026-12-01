@@ -113,6 +113,20 @@ function replay() {
       @finished="landed = true"
     />
 
+    <!-- アニメーションの文字代替。landed を待たずに、記録と講評の要点を常に読めるようにする -->
+    <section aria-label="飛行結果の要約" class="flyer mt-5 p-4 text-sm leading-relaxed">
+      <p>
+        記録 <strong>{{ formatDistance(flight.distance_m) }}</strong>。
+        {{ rankMessage }}（全 {{ flight.total }} 機中）。
+      </p>
+      <p>
+        機体: {{ TYPE_LABELS[flight.aircraft_type] }} ／ 結果: {{ FAILURE_LABELS[flight.failure] }} ／
+        風: {{ flight.wind_ms >= 0 ? '追い風' : '向かい風' }} {{ Math.abs(flight.wind_ms).toFixed(1) }} m/s
+      </p>
+      <p v-if="ev.strengths?.length">良い点: {{ ev.strengths[0] }}</p>
+      <p v-if="ev.weaknesses?.length">改善点: {{ ev.weaknesses[0] }}</p>
+    </section>
+
     <p v-if="flight.similar_to" class="flyer mt-5 p-4 text-sm">
       ⚠️ この設計図は、あなたの前回の記録とほぼ同じです。少し変えてみると新しい審査になります。
       <RouterLink :to="`/flights/${flight.similar_to.flight_id}`" class="font-bold text-blood underline">前回の記録を見る</RouterLink>
