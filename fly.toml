@@ -14,8 +14,8 @@ primary_region = "nrt" # 東京
   # Fly のプロキシが付ける、偽れない接続元 IP (投稿回数の制限に使う)
   BIRDMAN_CLIENT_IP_HEADER = "Fly-Client-IP"
   BIRDMAN_RATE_LIMIT = "10"
-  # 審査のモデル。料金を抑えるなら haiku (README の「環境変数」参照)
-  BIRDMAN_JUDGE_MODEL = "opus"
+  # 審査のモデル。料金を抑えるため haiku にしている (README の「環境変数」参照)
+  BIRDMAN_JUDGE_MODEL = "haiku"
 
 # SQLite と投稿画像を置く、消えないディスク
 [mounts]
