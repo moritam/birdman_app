@@ -61,12 +61,16 @@ const top = computed(() => {
   const boomW = Math.max(3, 0.12 * scale)
   const podW = Math.max(8, 0.6 * scale)
   const qc = d.rootChord / 4
+  // 翼端の寸法は、翼の線に重ならないよう後縁の下に置く (後縁は斜めなので、文字の左端から翼端までで低いほうに合わせる)
+  const tipLabelW = 85
+  const tipTE = Y(tipSweep + tipChord)
+  const innerTE = tipTE + (Y(d.rootChord) - tipTE) * Math.min(1, (tipLabelW + 8) / (X(half) - X(0)))
   return {
     scale, X, Y, wing, spar, ribs, tail, boomW, podW, half,
     podTop: Y(-NOSE), podBottom: Y(0.8), boomEnd: Y(tailLE.value + tailChord),
     cgY: Y(s.value.cgFromRootLE),
     armX: X(Math.max(th, 0.6)) + 30, armY1: Y(qc), armY2: Y(tailLE.value + tailChord / 4),
-    rootLabelY: Y(d.rootChord) + 14, tipX: X(half), tipLabelY: Y(tipSweep + tipChord / 2),
+    rootLabelY: Y(d.rootChord) + 14, tipX: X(half), tipLabelY: Math.max(tipTE, innerTE) + 19,
     propY: Y(-NOSE) - 4, propHalf: (d.propDiameter / 2) * scale,
   }
 })
@@ -208,7 +212,7 @@ const title = computed(() => props.design.name.trim() || '名無し号')
       <line :x1="top.armX" :x2="top.armX" :y1="top.armY1" :y2="top.armY2" stroke-width="1.2" marker-start="url(#bp-arrow)" marker-end="url(#bp-arrow)" />
       <text :x="top.armX + 8" :y="(top.armY1 + top.armY2) / 2 + 5" stroke="none">テールアーム {{ f(design.tailArm) }} m</text>
       <text :x="590 - top.podW / 2" :y="top.rootLabelY + 5" stroke="none" font-size="13" text-anchor="end">翼根 {{ f(design.rootChord, 2) }} m</text>
-      <text :x="top.tipX - 8" :y="top.tipLabelY + 26" stroke="none" text-anchor="end" font-size="13">翼端 {{ f(s.tipChord, 2) }} m</text>
+      <text :x="top.tipX - 8" :y="top.tipLabelY" stroke="none" text-anchor="end" font-size="13">翼端 {{ f(s.tipChord, 2) }} m</text>
       <text :x="590 - top.podW / 2" :y="top.cgY - 12" :fill="C.cg" stroke="none" font-size="13" text-anchor="end">CG</text>
     </g>
     <!-- 縮尺バー -->
