@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { FAILURE_LABELS, TYPE_LABELS, formatDistance, getFlight, getRanking } from '../api.js'
+import NotFoundView from './NotFoundView.vue'
 import FlightCanvas from '../components/FlightCanvas.vue'
 import ShareButtons from '../components/ShareButtons.vue'
 
@@ -9,6 +10,7 @@ const props = defineProps({ id: { type: String, required: true } })
 
 const flight = ref(null)
 const error = ref('')
+const notFound = ref(false)
 const landed = ref(false)
 const replayKey = ref(0)
 // ゴースト: ランキングの上位 (自分が 1 位なら 2 位) の機体を並べて飛ばす
@@ -40,6 +42,7 @@ const rankMessage = computed(() => {
 watch(() => props.id, async (id) => {
   flight.value = null
   error.value = ''
+  notFound.value = false
   landed.value = false
   rival.value = null
   withGhost.value = false
@@ -49,6 +52,7 @@ watch(() => props.id, async (id) => {
     document.title = `${flight.value.design_name} が ${formatDistance(flight.value.distance_m)} 飛行！ | 鳥人間グランプリ`
   } catch (e) {
     error.value = e.message
+    notFound.value = e.status === 404
   }
 }, { immediate: true })
 
@@ -73,7 +77,8 @@ function replay() {
 </script>
 
 <template>
-  <p v-if="error" class="flyer p-8 text-center text-blood">{{ error }}</p>
+  <NotFoundView v-if="notFound" :message="error" />
+  <p v-else-if="error" class="flyer p-8 text-center text-blood">{{ error }}</p>
   <p v-else-if="!flight" class="p-8 text-center text-steel">読み込み中…</p>
 
   <template v-else>

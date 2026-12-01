@@ -46,6 +46,8 @@ logger = logging.getLogger(__name__)
 # スマホ写真がそのまま投稿できる大きさ。Claude に送る前に images.sanitize で縮小する
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 MAX_NAME_LEN = 20
+# 画面のある URL (frontend/src/router.js と合わせる)。ほかは 404 で返す
+SPA_PAGES = {"", "design", "ranking"}
 FLIGHT_PAGE = re.compile(r"flights/(\d+)/?")
 # ランキングの期間 (直近の日数)
 PERIOD_DAYS = {"week": 7, "month": 30}
@@ -266,11 +268,13 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
             root = base_url(request)
             page_url = f"{root}/{path}"
             meta = ogp.site_meta(page_url)
+            found = path.rstrip("/") in SPA_PAGES
             if m := FLIGHT_PAGE.fullmatch(path):
                 flight = store.get(int(m.group(1)))
                 if flight:
+                    found = True
                     meta = ogp.flight_meta(flight, page_url, f"{root}/api/flights/{flight['id']}/card.png")
-            return HTMLResponse(ogp.render(index_html, meta))
+            return HTMLResponse(ogp.render(index_html, meta), status_code=200 if found else 404)
 
     return app
 

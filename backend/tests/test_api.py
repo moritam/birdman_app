@@ -389,3 +389,13 @@ def test_daily_limit_day_changes_at_midnight_in_japan(monkeypatch):
 
     monkeypatch.setattr("app.main.datetime", FixedClock)
     assert judge_day() == "2026-12-02"  # UTC 15:00 = 日本時間の翌日 0:00
+
+
+def test_unknown_pages_are_404_but_still_show_the_app(spa_client):
+    flight = post(spa_client).json()
+    for path in ["/", "/design", "/ranking", "/ranking/", f"/flights/{flight['id']}"]:
+        res = spa_client.get(path)
+        assert res.status_code == 200, path
+    for path in ["/nope", "/flights/9999", "/api/nope"]:
+        res = spa_client.get(path)
+        assert res.status_code == 404 and "<title>" in res.text, path
