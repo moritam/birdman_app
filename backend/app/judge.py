@@ -132,8 +132,8 @@ class Judge(Protocol):
 
 class ClaudeJudge:
     def __init__(self, client: anthropic.Anthropic | None = None, model: str | None = None) -> None:
-        self.client = client or anthropic.Anthropic()
         self.model = resolve_model(model)
+        self.client = client or anthropic.Anthropic()
         self.version = f"{JUDGE_VERSION}:{self.model}"
 
     def evaluate(self, image: bytes, media_type: str) -> dict:
