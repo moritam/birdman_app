@@ -3,14 +3,14 @@
 # app は世界で一意の名前にする必要がある。fly apps create で作った名前に書き換え、
 # BIRDMAN_PUBLIC_URL も https://<その名前>.fly.dev にそろえる。
 
-app = "birdman-grand-prix"
+app = "birdmen-gp"
 primary_region = "nrt" # 東京
 
 [build]
   dockerfile = "Dockerfile"
 
 [env]
-  BIRDMAN_PUBLIC_URL = "https://birdman-grand-prix.fly.dev"
+  BIRDMAN_PUBLIC_URL = "https://birdmen-gp.fly.dev"
   # Fly のプロキシが付ける、偽れない接続元 IP (投稿回数の制限に使う)
   BIRDMAN_CLIENT_IP_HEADER = "Fly-Client-IP"
   BIRDMAN_RATE_LIMIT = "10"
