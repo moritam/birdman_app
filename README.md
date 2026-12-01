@@ -132,6 +132,7 @@ fly open
 - アクセスが無いときはマシンが止まり、次のアクセスで数秒かけて起動します（料金を抑えるため）。
   かかるのは主にディスクと動いている時間の分です。最新の料金は Fly.io の料金ページで確認してください。
 - 審査の API 料金を抑えるため、`fly.toml` の `BIRDMAN_JUDGE_MODEL` は `haiku` にしています。変えたいときは書き換えてデプロイし直します。
+- API 料金の歯止めとして、審査はサイト全体で 1 日 100 件までです（`fly.toml` の `BIRDMAN_DAILY_LIMIT`）。
 - 投稿回数の制限は、Fly のプロキシが付ける `Fly-Client-IP` で数えます（`BIRDMAN_CLIENT_IP_HEADER`）。
 - ディスクは Fly が毎日スナップショットを取ります（`fly volumes snapshots list <ボリューム ID>`）。
 - 更新するときは、もう一度 `fly deploy --ha=false` を実行します。

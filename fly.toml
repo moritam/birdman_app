@@ -14,6 +14,8 @@ primary_region = "nrt" # 東京
   # Fly のプロキシが付ける、偽れない接続元 IP (投稿回数の制限に使う)
   BIRDMAN_CLIENT_IP_HEADER = "Fly-Client-IP"
   BIRDMAN_RATE_LIMIT = "10"
+  # サイト全体の 1 日 (日本時間) あたりの審査上限。API 料金の歯止め
+  BIRDMAN_DAILY_LIMIT = "100"
   # 審査のモデル。料金を抑えるため haiku にしている (README の「環境変数」参照)
   BIRDMAN_JUDGE_MODEL = "haiku"
 
