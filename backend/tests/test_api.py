@@ -395,7 +395,15 @@ def test_unknown_pages_are_404_but_still_show_the_app(spa_client):
     flight = post(spa_client).json()
     for path in ["/", "/design", "/ranking", "/ranking/", f"/flights/{flight['id']}"]:
         res = spa_client.get(path)
-        assert res.status_code == 200, path
+        assert (res.status_code, res.headers["cache-control"]) == (200, "no-cache"), path
     for path in ["/nope", "/flights/9999", "/api/nope"]:
         res = spa_client.get(path)
         assert res.status_code == 404 and "<title>" in res.text, path
+
+
+def test_static_files_are_cached(spa_client, tmp_path):
+    (tmp_path / "dist" / "assets" / "app-abc123.js").write_text("1")
+    assert "immutable" in spa_client.get("/assets/app-abc123.js").headers["cache-control"]
+    assert spa_client.get("/assets/missing.js").status_code == 404
+    image_url = post(spa_client).json()["image_url"]
+    assert spa_client.get(image_url).headers["cache-control"] == "public, max-age=3600"

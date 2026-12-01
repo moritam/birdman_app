@@ -55,6 +55,19 @@ PERIOD_DAYS = {"week": 7, "month": 30}
 JST = timezone(timedelta(hours=9))
 
 
+class CachedStaticFiles(StaticFiles):
+    """返すファイルに Cache-Control を付ける。"""
+
+    def __init__(self, *, cache_control: str, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.cache_control = cache_control
+
+    def file_response(self, *args, **kwargs) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = self.cache_control
+        return response
+
+
 def judge_day() -> str:
     return datetime.now(JST).date().isoformat()
 
@@ -252,12 +265,16 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
     def health():
         return {"status": "ok"}
 
-    app.mount("/uploads", StaticFiles(directory=upload_dir), name="uploads")
+    app.mount("/uploads", CachedStaticFiles(
+        # 運営者が消した画像がいつまでも残らないよう、長くはキャッシュさせない
+        directory=upload_dir, cache_control="public, max-age=3600"), name="uploads")
 
     # 本番: ビルド済みのフロントエンドを配信する (SPA なので未知のパスは index.html)
     dist = dist_dir or BASE_DIR.parent / "frontend" / "dist"
     if dist.is_dir():
-        app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
+        app.mount("/assets", CachedStaticFiles(
+            # ファイル名に内容のハッシュが入るので、変わることがない
+            directory=dist / "assets", cache_control="public, max-age=31536000, immutable"), name="assets")
 
         @app.get("/{path:path}", include_in_schema=False)
         def spa(path: str, request: Request):
@@ -274,7 +291,9 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
                 if flight:
                     found = True
                     meta = ogp.flight_meta(flight, page_url, f"{root}/api/flights/{flight['id']}/card.png")
-            return HTMLResponse(ogp.render(index_html, meta), status_code=200 if found else 404)
+            return HTMLResponse(ogp.render(index_html, meta), status_code=200 if found else 404,
+                                # 更新後に古い画面 (消えた assets を指す) を出さない
+                                headers={"Cache-Control": "no-cache"})
 
     return app
 
