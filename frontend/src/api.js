@@ -40,6 +40,11 @@ export function getRanking(limit = 50, filters = {}) {
   return request(`/api/flights?${params}`)
 }
 
+// パイロット個人ページ用のまとめ。記録が無ければ status 404 の Error になる
+export function getPilot(name) {
+  return request(`/api/pilots/${encodeURIComponent(name)}`)
+}
+
 // 殿堂入り: [{ season: 'YYYY-MM', entries: [記録...] }] (新しいシーズンから)
 export function getHallOfFame() {
   return request('/api/hall-of-fame')

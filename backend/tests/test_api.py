@@ -501,3 +501,38 @@ def test_admin_close_seasons(season_setup, tmp_path):
 
 def test_admin_close_seasons_is_disabled_without_token(client):
     assert client.post("/api/admin/seasons/close").status_code == 404
+
+
+def test_pilot_profile_summarizes_one_pilots_flights(tmp_path):
+    import sqlite3
+    client = TestClient(create_app(data_dir=tmp_path, judge=FakeJudge(), rate_limit=0))
+    ids = [post(client, name=n, image=make_png((i * 40, 90, 160))).json()["id"]
+           for i, n in enumerate(["花子", "太郎", "花子", "花子"])]
+    with sqlite3.connect(tmp_path / "birdman.sqlite") as db:
+        # 投稿順と日時順をずらす (履歴は created_at の古い順)
+        for id_, at in zip(ids, ["2024-03-01", "2024-01-01", "2024-01-01", "2024-02-01"]):
+            db.execute("UPDATE flights SET created_at = ? WHERE id = ?", (f"{at}T00:00:00+00:00", id_))
+        for id_, dist, failure in zip(ids, [50, 999, 80, 80], ["stall", "none", "stall", "spiral"]):
+            db.execute("UPDATE flights SET distance_m = ?, failure = ? WHERE id = ?", (dist, failure, id_))
+
+    body = client.get("/api/pilots/花子").json()
+    assert body["pilot_name"] == "花子"
+    assert body["total_flights"] == 3
+    assert body["best_distance"] == 80
+    assert body["best_flight_id"] == ids[2]  # 同距離なら古い方
+    assert [f["id"] for f in body["history"]] == [ids[2], ids[3], ids[0]]
+    assert body["failure_counts"] == {"stall": 2, "spiral": 1}
+    assert body["common_failure"] == "stall"
+    assert body["first_at"].startswith("2024-01-01") and body["last_at"].startswith("2024-03-01")
+    assert "path" not in body["history"][0]
+
+    other = client.get("/api/pilots/太郎").json()
+    assert other["total_flights"] == 1
+    assert other["failure_counts"] == {"none": 1}
+    assert other["common_failure"] is None
+
+
+def test_unknown_pilot_is_404(client):
+    res = client.get("/api/pilots/いない人")
+    assert res.status_code == 404
+    assert res.json()["detail"]["error"] == "パイロットが見つかりません。"

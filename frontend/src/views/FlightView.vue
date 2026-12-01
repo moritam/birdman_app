@@ -79,7 +79,9 @@ function replay() {
   <template v-else>
     <div class="mb-3 flex items-baseline justify-between gap-2">
       <h1 class="page-title truncate text-2xl">{{ flight.design_name }}</h1>
-      <span class="shrink-0 text-sm text-steel">パイロット: {{ flight.pilot_name }}</span>
+      <span class="shrink-0 text-sm text-steel">パイロット:
+        <RouterLink :to="{ name: 'pilot', params: { name: flight.pilot_name } }" class="font-bold text-blood underline">{{ flight.pilot_name }}</RouterLink>
+      </span>
     </div>
 
     <FlightCanvas

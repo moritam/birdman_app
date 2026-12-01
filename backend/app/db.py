@@ -205,6 +205,36 @@ class FlightStore:
             total = conn.execute("SELECT COUNT(*) FROM flights").fetchone()[0]
         return self._to_dict(row, detail=True) | {"rank": rank, "total": total}
 
+    def pilot_profile(self, name: str) -> dict | None:
+        """パイロット個人ページ用のまとめ。記録が無ければ None。"""
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM flights WHERE pilot_name = ? ORDER BY created_at ASC, id ASC", (name,)
+            ).fetchall()
+        if not rows:
+            return None
+        history = [self._to_dict(row, detail=False) for row in rows]
+        # 距離最大。同距離なら古い方 (history は古い順なので、厳密に大きいときだけ入れ替える)
+        best = history[0]
+        for f in history[1:]:
+            if f["distance_m"] > best["distance_m"]:
+                best = f
+        failure_counts: dict[str, int] = {}
+        for f in history:
+            failure_counts[f["failure"]] = failure_counts.get(f["failure"], 0) + 1
+        failures = {k: v for k, v in failure_counts.items() if k != "none"}
+        return {
+            "pilot_name": name,
+            "total_flights": len(history),
+            "best_distance": best["distance_m"],
+            "best_flight_id": best["id"],
+            "first_at": history[0]["created_at"],
+            "last_at": history[-1]["created_at"],
+            "history": history,
+            "failure_counts": failure_counts,
+            "common_failure": max(failures, key=failures.get) if failures else None,
+        }
+
     def close_season(self, season: str, top_n: int = 10) -> list[dict]:
         """そのシーズンの上位 top_n 件を殿堂入りにする (すでに入っている記録はそのまま)。入った記録を返す。"""
         since, until = season_bounds(season)

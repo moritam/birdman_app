@@ -229,6 +229,13 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
         return store.ranking(max(1, min(limit, 200)), since=since, until=until, aircraft_type=type,
                              pilot=(pilot or "").strip() or None, glyph_only=glyph)
 
+    @app.get("/api/pilots/{name}")
+    def get_pilot(name: str):
+        profile = store.pilot_profile(name.strip())
+        if profile is None:
+            raise HTTPException(status_code=404, detail={"error": "パイロットが見つかりません。"})
+        return profile
+
     @app.get("/api/hall-of-fame")
     def hall_of_fame():
         store.close_elapsed_seasons()  # 終わった月はここで自動的に締める
