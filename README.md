@@ -175,6 +175,8 @@ uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --forwarded-allow-ips 10.
   それを含む名前を拒否します。全角・半角、大文字・小文字、空白や記号の有無の違いはまとめて判定します。NG ワードの一覧はリポジトリに含めていません。
 - **すり抜けた投稿の削除**: `BIRDMAN_ADMIN_TOKEN` を設定すると、運営者が記録を削除できます（画像も消えます）。未設定なら削除 API は無効です。
 
+- **計器盤**: 同じトークンで `/admin` ページを開くと、日ごとの投稿数・審査実行回数・キャッシュ（審査結果の使い回し）命中率・使用モデルを見られます（トークンはこのタブの sessionStorage にだけ保存）。
+
 ```sh
 curl -X DELETE -H "Authorization: Bearer $BIRDMAN_ADMIN_TOKEN" https://your-domain.example/api/flights/123
 ```
@@ -203,6 +205,7 @@ curl -X DELETE -H "Authorization: Bearer $BIRDMAN_ADMIN_TOKEN" https://your-doma
 | `GET` | `/api/flights/{id}` | 飛行記録の詳細（講評・採点・飛行経路・順位を含む） |
 | `GET` | `/api/flights/{id}/card.png` | シェア用のカード画像（1200×630。機体名・距離・順位入り。SNS のプレビューに使う） |
 | `DELETE` | `/api/flights/{id}` | 記録の削除（運営者用。`Authorization: Bearer <BIRDMAN_ADMIN_TOKEN>`） |
+| `GET` | `/api/admin/stats?days=30` | 運営用の計器盤の数字（運営者用。`Authorization: Bearer <BIRDMAN_ADMIN_TOKEN>`）。直近 `days` 日（1〜366、UTC の日付）の日ごとの投稿数・審査実行回数・キャッシュ命中数と、合計・命中率、モデル別の審査回数 |
 | `GET` | `/api/health` | 死活監視用 |
 | `GET` | `/uploads/{file}` | 投稿された設計図の画像 |
 

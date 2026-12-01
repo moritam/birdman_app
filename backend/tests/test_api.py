@@ -390,3 +390,37 @@ def test_similar_image_by_other_pilot_is_not_reported(client):
     res = post(client, name="花子", image=_wing_png(2))
     assert res.status_code == 201
     assert "similar_to" not in res.json()
+
+
+# --- 運営用の計器盤 (GET /api/admin/stats) ---
+
+def test_admin_stats_disabled_without_admin_token(client):
+    assert client.get("/api/admin/stats").status_code == 404
+
+
+def test_admin_stats_requires_the_right_token(tmp_path):
+    client = TestClient(create_app(data_dir=tmp_path, judge=FakeJudge(), rate_limit=0, admin_token="secret"))
+    assert client.get("/api/admin/stats").status_code == 401
+    assert client.get("/api/admin/stats", headers={"Authorization": "Bearer wrong"}).status_code == 401
+    assert client.get("/api/admin/stats", headers={"Authorization": "Bearer secret"}).status_code == 200
+
+
+def test_admin_stats_counts_posts_judge_calls_and_cache_hits(tmp_path):
+    from datetime import datetime, timezone
+    judge = CountingJudge()
+    client = TestClient(create_app(data_dir=tmp_path, judge=judge, rate_limit=0, admin_token="secret"))
+    post(client, name="一人目")
+    post(client, name="二人目")  # 同じ画像なので審査は使い回し
+    body = client.get("/api/admin/stats", headers={"Authorization": "Bearer secret"}).json()
+    assert body["totals"] == {"posts": 2, "judge_calls": 1, "cache_hits": 1, "cache_hit_rate": 0.5}
+    today = datetime.now(timezone.utc).date().isoformat()
+    assert {"date": today, "posts": 2, "judge_calls": 1, "cache_hits": 1} in body["days"]
+    assert len(body["models"]) == 1 and body["models"][0]["judge_calls"] == 1
+    assert body["models"][0]["model"]  # 審査の version 文字列
+
+
+def test_admin_stats_days_is_clamped(tmp_path):
+    client = TestClient(create_app(data_dir=tmp_path, judge=FakeJudge(), rate_limit=0, admin_token="secret"))
+    for days in (0, 100000):
+        res = client.get(f"/api/admin/stats?days={days}", headers={"Authorization": "Bearer secret"})
+        assert res.status_code == 200

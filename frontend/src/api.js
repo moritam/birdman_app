@@ -40,6 +40,11 @@ export function getRanking(limit = 50, filters = {}) {
   return request(`/api/flights?${params}`)
 }
 
+// 運営用の計器盤の数字。運営者トークンが違うと status 401 の Error になる
+export function getAdminStats(token, days = 30) {
+  return request(`/api/admin/stats?days=${days}`, { headers: { Authorization: `Bearer ${token}` } })
+}
+
 export const FAILURE_LABELS = {
   none: '安定飛行',
   stall: '失速',

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .phash import hamming
@@ -26,6 +26,14 @@ CREATE TABLE IF NOT EXISTS flights (
     image_key TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_flights_distance ON flights (distance_m DESC);
+
+-- 運営用の計器盤のための記録。kind は 'judge' (審査を実行) か 'cache_hit' (審査結果の使い回し)
+CREATE TABLE IF NOT EXISTS stats_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    model TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
 """
 
 # 列を足すときは、既存のデータベースにもここで追加する (CREATE TABLE IF NOT EXISTS は既存の表を変えないため)
@@ -87,6 +95,49 @@ class FlightStore:
                 ),
             )
             return int(cur.lastrowid)
+
+    def record_event(self, kind: str, model: str = "") -> None:
+        """計器盤用の出来事を記録する。kind は 'judge' (審査を実行) か 'cache_hit' (使い回し)。"""
+        with self._conn() as conn:
+            conn.execute(
+                "INSERT INTO stats_events (kind, model, created_at) VALUES (?, ?, ?)",
+                (kind, model, datetime.now(timezone.utc).isoformat(timespec="seconds")),
+            )
+
+    def stats(self, days: int = 30) -> dict:
+        """直近 days 日分 (今日を含む、UTC の日付) の投稿数・審査回数・使い回し回数と、モデル別の審査回数。"""
+        since = (datetime.now(timezone.utc) - timedelta(days=days - 1)).date().isoformat()
+        with self._conn() as conn:
+            posts = conn.execute(
+                "SELECT date(created_at) AS d, COUNT(*) AS n FROM flights"
+                " WHERE date(created_at) >= ? GROUP BY d", (since,)).fetchall()
+            events = conn.execute(
+                "SELECT date(created_at) AS d, kind, COUNT(*) AS n FROM stats_events"
+                " WHERE date(created_at) >= ? GROUP BY d, kind", (since,)).fetchall()
+            models = conn.execute(
+                "SELECT model, COUNT(*) AS n FROM stats_events"
+                " WHERE kind = 'judge' AND date(created_at) >= ? GROUP BY model ORDER BY n DESC, model",
+                (since,)).fetchall()
+        rows: dict[str, dict] = {}
+
+        def row(date: str) -> dict:
+            return rows.setdefault(date, {"date": date, "posts": 0, "judge_calls": 0, "cache_hits": 0})
+
+        for r in posts:
+            row(r["d"])["posts"] = r["n"]
+        for r in events:
+            key = {"judge": "judge_calls", "cache_hit": "cache_hits"}.get(r["kind"])
+            if key:
+                row(r["d"])[key] = r["n"]
+        day_list = [rows[d] for d in sorted(rows)]
+        totals = {k: sum(d[k] for d in day_list) for k in ("posts", "judge_calls", "cache_hits")}
+        asked = totals["judge_calls"] + totals["cache_hits"]
+        totals["cache_hit_rate"] = totals["cache_hits"] / asked if asked else 0.0
+        return {
+            "days": day_list,
+            "totals": totals,
+            "models": [{"model": r["model"], "judge_calls": r["n"]} for r in models],
+        }
 
     def find_evaluation(self, image_key: str) -> dict | None:
         """同じ画像 (と同じ審査基準) の過去の審査結果。無ければ None。"""

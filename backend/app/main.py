@@ -5,6 +5,7 @@ GET    /api/flights          ランキング (距離の降順。period=week|mont
 GET    /api/flights/{id}     飛行記録の詳細 (アニメーション用の経路・講評を含む)
 GET    /api/flights/{id}/card.png  シェア用のカード画像 (SNS のプレビューに使う)
 DELETE /api/flights/{id}     記録の削除 (運営者用。BIRDMAN_ADMIN_TOKEN が必要)
+GET    /api/admin/stats      運営用の計器盤の数字 (日ごとの投稿・審査・キャッシュ命中。同じトークンが必要)
 GET    /api/health           死活監視用
 GET    /uploads/{file}       投稿された設計図の画像
 """
@@ -104,6 +105,13 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
             judge_instance = default_judge()
         return judge_instance
 
+    def require_admin(authorization: str) -> None:
+        if not admin_token:
+            raise HTTPException(status_code=404)  # 運営者のトークンが未設定なら機能ごと無効
+        given = authorization.removeprefix("Bearer ").strip()
+        if not secrets.compare_digest(given.encode(), admin_token.encode()):
+            raise HTTPException(status_code=401, detail={"error": "認証に失敗しました。"})
+
     def client_ip(request: Request) -> str:
         if client_ip_header and (value := request.headers.get(client_ip_header, "").strip()):
             return value
@@ -159,16 +167,20 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
                 "error": "投稿が多すぎます。1 時間ほど待ってからもう一度お試しください。"})
 
         assert clean is not None
-        key = image_key(clean, getattr(judge, "version", JUDGE_VERSION))
+        judge_version = getattr(judge, "version", JUDGE_VERSION)
+        key = image_key(clean, judge_version)
         # 同じ画像は同じ審査結果・同じ飛行にする (運だけを狙った連投を防ぎ、API 料金も節約する)
         evaluation = store.find_evaluation(key)
-        if evaluation is None:
+        if evaluation is not None:
+            store.record_event("cache_hit", judge_version)
+        else:
             try:
                 # Claude の審査は数十秒かかる同期処理なので、別スレッドで実行して
                 # その間も他のリクエスト (ランキング表示など) に応答できるようにする
                 evaluation = await run_in_threadpool(judge.evaluate, clean.data, clean.media_type)
             except JudgeError as e:
                 raise HTTPException(status_code=502, detail={"error": str(e)}) from e
+            store.record_event("judge", judge_version)
 
         if evaluation.get("is_appropriate") is False:
             logger.info("rejected inappropriate image (key=%s)", key[:12])
@@ -232,17 +244,18 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
 
     @app.delete("/api/flights/{flight_id}", status_code=204, include_in_schema=False)
     def delete_flight(flight_id: int, authorization: str = Header("")):
-        if not admin_token:
-            raise HTTPException(status_code=404)  # 運営者のトークンが未設定なら機能ごと無効
-        given = authorization.removeprefix("Bearer ").strip()
-        if not secrets.compare_digest(given.encode(), admin_token.encode()):
-            raise HTTPException(status_code=401, detail={"error": "認証に失敗しました。"})
+        require_admin(authorization)
         image_file = store.delete(flight_id)
         if image_file is None:
             raise HTTPException(status_code=404, detail={"error": "記録が見つかりません。"})
         (upload_dir / image_file).unlink(missing_ok=True)
         logger.info("flight %d deleted by admin", flight_id)
         return Response(status_code=204)
+
+    @app.get("/api/admin/stats", include_in_schema=False)
+    def admin_stats(days: int = 30, authorization: str = Header("")):
+        require_admin(authorization)
+        return store.stats(max(1, min(days, 366)))
 
     @app.get("/api/health", include_in_schema=False)
     def health():
