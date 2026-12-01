@@ -203,7 +203,26 @@ class FlightStore:
                 "SELECT COUNT(*) FROM flights WHERE distance_m > ?", (row["distance_m"],)
             ).fetchone()[0] + 1
             total = conn.execute("SELECT COUNT(*) FROM flights").fetchone()[0]
-        return self._to_dict(row, detail=True) | {"rank": rank, "total": total}
+            previous = self._previous_summary(conn, row)
+        return self._to_dict(row, detail=True) | {"rank": rank, "total": total, "previous": previous}
+
+    @staticmethod
+    def _previous_summary(conn, row) -> dict | None:
+        """同じパイロットの、この記録より前 (id が小さい) で最も新しい記録の要約。無ければ None。"""
+        prev = conn.execute(
+            "SELECT * FROM flights WHERE pilot_name = ? AND id < ? ORDER BY id DESC LIMIT 1",
+            (row["pilot_name"], row["id"]),
+        ).fetchone()
+        if prev is None:
+            return None
+        return {
+            "id": prev["id"],
+            "design_name": prev["design_name"],
+            "distance_m": prev["distance_m"],
+            "failure": prev["failure"],
+            "created_at": prev["created_at"],
+            "scores": json.loads(prev["evaluation_json"]).get("scores", {}),
+        }
 
     def pilot_profile(self, name: str) -> dict | None:
         """パイロット個人ページ用のまとめ。記録が無ければ None。"""

@@ -536,3 +536,20 @@ def test_unknown_pilot_is_404(client):
     res = client.get("/api/pilots/いない人")
     assert res.status_code == 404
     assert res.json()["detail"]["error"] == "パイロットが見つかりません。"
+
+
+def test_flight_detail_points_to_the_pilots_previous_flight(client):
+    first = post(client, name="花子", image=make_png((10, 90, 160))).json()
+    other = post(client, name="太郎", image=make_png((90, 10, 160))).json()
+    second = post(client, name="花子", image=make_png((160, 90, 10))).json()
+
+    prev = client.get(f"/api/flights/{second['id']}").json()["previous"]
+    assert prev["id"] == first["id"]  # 間に挟んだ別パイロットは飛ばす
+    assert prev["design_name"] == first["design_name"]
+    assert prev["distance_m"] == first["distance_m"]
+    assert prev["failure"] == first["failure"]
+    assert prev["created_at"] == first["created_at"]
+    assert prev["scores"] == first["evaluation"]["scores"]
+
+    assert client.get(f"/api/flights/{first['id']}").json()["previous"] is None
+    assert client.get(f"/api/flights/{other['id']}").json()["previous"] is None

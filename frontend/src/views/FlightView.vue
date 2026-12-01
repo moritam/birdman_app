@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { FAILURE_LABELS, TYPE_LABELS, formatDistance, getFlight, getRanking } from '../api.js'
 import FlightCanvas from '../components/FlightCanvas.vue'
+import ScoreRadar from '../components/ScoreRadar.vue'
 import ShareButtons from '../components/ShareButtons.vue'
 
 const props = defineProps({ id: { type: String, required: true } })
@@ -27,6 +28,20 @@ const SCORE_LABELS = {
   stability: '安定性',
   propulsion: '推進力',
 }
+
+// 前回との差分 (前回が無いときは null)
+function scoreDiff(key) {
+  const prev = flight.value?.previous?.scores?.[key]
+  if (prev == null) return null
+  return (ev.value.scores?.[key] ?? 0) - prev
+}
+function diffText(d) {
+  return d > 0 ? `+${d}` : `${d}`
+}
+const distanceDiff = computed(() => {
+  const p = flight.value?.previous
+  return p ? flight.value.distance_m - p.distance_m : null
+})
 
 const ev = computed(() => flight.value?.evaluation ?? {})
 const rankMessage = computed(() => {
@@ -108,6 +123,10 @@ function replay() {
         <div class="flyer p-6 text-center">
           <p class="text-sm font-semibold text-ink/60">記録</p>
           <p class="font-rock text-6xl tabular-nums tracking-wide text-blood">{{ formatDistance(flight.distance_m) }}</p>
+          <p v-if="flight.previous" class="mt-1 text-sm text-ink/70">
+            前回（<RouterLink :to="`/flights/${flight.previous.id}`" class="font-bold text-blood underline">{{ flight.previous.design_name }}</RouterLink>）より
+            <span class="font-bold tabular-nums" :class="distanceDiff > 0 ? 'text-emerald-700' : distanceDiff < 0 ? 'text-rose-700' : ''">{{ distanceDiff >= 0 ? '+' : '-' }}{{ formatDistance(Math.abs(distanceDiff)) }}</span>
+          </p>
           <p class="mt-2 text-lg font-bold">{{ rankMessage }}<span class="whitespace-nowrap text-sm font-normal text-ink/60">（全 {{ flight.total }} 機中）</span></p>
           <div class="mt-3 flex flex-wrap justify-center gap-2 text-xs">
             <span v-if="flight.glyph" class="border border-blood bg-blood px-3 py-1 font-bold text-paper">「{{ flight.glyph }}」から設計</span>
@@ -143,6 +162,7 @@ function replay() {
 
           <div class="flyer p-5">
             <h2 class="mb-3 font-bold">📊 採点</h2>
+            <ScoreRadar :current="ev.scores ?? {}" :previous="flight.previous?.scores ?? null" class="mx-auto mb-4 max-w-xs" />
             <dl class="space-y-2">
               <div v-for="(label, key) in SCORE_LABELS" :key="key" class="flex items-center gap-2 text-sm">
                 <dt class="w-24 shrink-0 text-ink/60">{{ label }}</dt>
@@ -150,6 +170,10 @@ function replay() {
                   <div class="h-full bg-blood" :style="{ width: `${(ev.scores?.[key] ?? 0) * 10}%` }"></div>
                 </dd>
                 <span class="w-6 text-right font-mono tabular-nums">{{ ev.scores?.[key] ?? 0 }}</span>
+                <span class="w-7 text-right font-mono text-xs tabular-nums"
+                      :class="scoreDiff(key) > 0 ? 'text-emerald-700' : scoreDiff(key) < 0 ? 'text-rose-700' : 'text-ink/30'">
+                  {{ scoreDiff(key) ? diffText(scoreDiff(key)) : '' }}
+                </span>
               </div>
             </dl>
             <img :src="flight.image_url" alt="投稿された設計図" class="mt-4 max-h-56 w-full border-2 border-ink bg-paper bg-paper object-contain" />

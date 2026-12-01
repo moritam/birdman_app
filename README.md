@@ -204,7 +204,7 @@ curl -X DELETE -H "Authorization: Bearer $BIRDMAN_ADMIN_TOKEN" https://your-doma
 | `GET` | `/api/flights?limit=50` | ランキング（距離の降順、最大 200 件）。`period=week\|month\|season`（直近 7 日・30 日・今月 (UTC) の大会）、`type=glider\|human_powered_prop`、`pilot=<名前>`、`glyph=true`（文字から設計の機体だけ）で絞り込める。順位は期間・種類で絞った中での順位で、`pilot` はその順位のまま本人の記録だけを返す |
 | `GET` | `/api/hall-of-fame` | 殿堂入り。終わったシーズン（記録の `created_at` の年月 `YYYY-MM`、UTC）の上位 10 件を `[{season, entries}]` で新しい順に返す。呼ぶと、まだ締めていない過去のシーズンを自動で締める（記録は消さず、`hall_of_fame` 表に固定保存する） |
 | `GET` | `/api/pilots/{name}` | パイロット個人ページ用のまとめ。飛行回数・自己ベスト（距離と記録 ID）・初飛行日と最終飛行日・履歴（古い順）・失敗種別ごとの件数・よくある失敗（`none` を除く）を返す。記録が無ければ 404 |
-| `GET` | `/api/flights/{id}` | 飛行記録の詳細（講評・採点・飛行経路・順位を含む） |
+| `GET` | `/api/flights/{id}` | 飛行記録の詳細（講評・採点・飛行経路・順位を含む。同じパイロットの前回の記録の要約 `previous` 付き。無ければ `null`） |
 | `GET` | `/api/flights/{id}/card.png` | シェア用のカード画像（1200×630。機体名・距離・順位入り。SNS のプレビューに使う） |
 | `DELETE` | `/api/flights/{id}` | 記録の削除（運営者用。`Authorization: Bearer <BIRDMAN_ADMIN_TOKEN>`） |
 | `GET` | `/api/admin/stats?days=30` | 運営用の計器盤の数字（運営者用。`Authorization: Bearer <BIRDMAN_ADMIN_TOKEN>`）。直近 `days` 日（1〜366、UTC の日付）の日ごとの投稿数・審査実行回数・キャッシュ命中数と、合計・命中率、モデル別の審査回数 |
