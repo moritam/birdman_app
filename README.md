@@ -188,6 +188,7 @@ curl -X DELETE -H "Authorization: Bearer $BIRDMAN_ADMIN_TOKEN" https://your-doma
 | `BIRDMAN_JUDGE_MODEL` | `opus` | 審査に使うモデル。`opus` (Opus 5.5・最も丁寧) / `sonnet` (Sonnet 5.5) / `haiku` (Haiku 5.5・最も安い)。Haiku では誤拒否時のサーバー側フォールバックは使われない。切り替えると、同じ画像でも審査し直す |
 | `BIRDMAN_DATA_DIR` | `backend/data` | SQLite と投稿画像の保存先 |
 | `BIRDMAN_RATE_LIMIT` | `10` | IP ごとの 1 時間あたりの投稿上限（`0` で無制限） |
+| `BIRDMAN_DAILY_LIMIT` | `100` | サイト全体の 1 日（日本時間）あたりの審査上限（`0` で無制限）。審査の失敗や拒否も数える。同じ画像で前の審査結果を使い回す投稿は数えず、上限に達した後も受け付ける |
 | `BIRDMAN_ADMIN_TOKEN` | なし | 記録を削除するための運営者用トークン。未設定なら削除 API は無効 |
 | `BIRDMAN_NG_WORDS_FILE` | なし | パイロット名の NG ワードのファイルのパス |
 | `BIRDMAN_CLIENT_IP_HEADER` | なし | 接続元 IP を読むヘッダー名（例: Fly.io では `Fly-Client-IP`）。投稿回数の制限に使う。プロキシが必ず上書きするヘッダーだけを指定する |

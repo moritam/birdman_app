@@ -36,3 +36,12 @@ def test_normalize_and_ng_words(tmp_path):
     assert contains_ng_word("so bad", words)
     assert not contains_ng_word("よい名前", words)
     assert load_ng_words(None) == [] and load_ng_words("") == []
+
+
+def test_concurrent_reservations_never_exceed_the_daily_limit(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    store = FlightStore(tmp_path / "db.sqlite")
+    with ThreadPoolExecutor(8) as pool:
+        results = list(pool.map(lambda _: store.reserve_judgement("2026-12-01", 5), range(40)))
+    assert results.count(True) == 5

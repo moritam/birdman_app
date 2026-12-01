@@ -1,11 +1,12 @@
 import io
+from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
 from app.judge import FakeJudge, JudgeError
-from app.main import create_app
+from app.main import create_app, judge_day
 
 
 
@@ -343,3 +344,48 @@ def test_rate_limit_uses_the_proxy_client_ip_header(tmp_path):
     assert post_from("203.0.113.1", (1, 2, 3)).status_code == 201
     assert post_from("203.0.113.1", (4, 5, 6)).status_code == 429  # 同じ人は制限される
     assert post_from("203.0.113.2", (7, 8, 9)).status_code == 201  # 別の人は制限されない
+
+
+def test_daily_limit_stops_judging_but_not_reused_results(tmp_path):
+    judge = CountingJudge()
+    client = TestClient(create_app(data_dir=tmp_path, judge=judge, rate_limit=0, daily_limit=2))
+    assert post(client, image=make_png((1, 1, 1))).status_code == 201
+    assert post(client, image=make_png((2, 2, 2))).status_code == 201
+    res = post(client, image=make_png((3, 3, 3)))
+    assert res.status_code == 429
+    assert "本日の審査の受付は終了" in res.json()["detail"]["error"]
+    assert post(client, image=make_png((1, 1, 1))).status_code == 201  # 審査済みの画像は API を呼ばない
+    assert judge.calls == 2
+
+
+def test_daily_limit_survives_restart_and_resets_the_next_day(tmp_path, monkeypatch):
+    def start():
+        return TestClient(create_app(data_dir=tmp_path, judge=FakeJudge(), rate_limit=0, daily_limit=1))
+
+    monkeypatch.setattr("app.main.judge_day", lambda: "2026-12-01")
+    assert post(start(), image=make_png((1, 1, 1))).status_code == 201
+    assert post(start(), image=make_png((2, 2, 2))).status_code == 429  # 再起動しても数え直さない
+    monkeypatch.setattr("app.main.judge_day", lambda: "2026-12-02")
+    assert post(start(), image=make_png((2, 2, 2))).status_code == 201
+
+
+@pytest.mark.parametrize("judge,status", [(FailingJudge(), 502), (CountingJudge(is_appropriate=False), 422)])
+def test_failed_or_rejected_judgement_counts_toward_the_daily_limit(tmp_path, judge, status):
+    client = TestClient(create_app(data_dir=tmp_path, judge=judge, rate_limit=0, daily_limit=1))
+    assert post(client).status_code == status
+    assert post(client).status_code == 429
+
+
+def test_daily_limit_zero_means_unlimited(tmp_path):
+    client = TestClient(create_app(data_dir=tmp_path, judge=FakeJudge(), rate_limit=0, daily_limit=0))
+    assert all(post(client, image=make_png((i, 0, 0))).status_code == 201 for i in range(3))
+
+
+def test_daily_limit_day_changes_at_midnight_in_japan(monkeypatch):
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 1, 15, 0, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr("app.main.datetime", FixedClock)
+    assert judge_day() == "2026-12-02"  # UTC 15:00 = 日本時間の翌日 0:00

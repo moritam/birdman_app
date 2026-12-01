@@ -49,6 +49,12 @@ MAX_NAME_LEN = 20
 FLIGHT_PAGE = re.compile(r"flights/(\d+)/?")
 # ランキングの期間 (直近の日数)
 PERIOD_DAYS = {"week": 7, "month": 30}
+# 1 日の審査件数は日本時間の 0 時で区切る (サーバーの時計は UTC のことが多いので、明示する)
+JST = timezone(timedelta(hours=9))
+
+
+def judge_day() -> str:
+    return datetime.now(JST).date().isoformat()
 
 
 class RateLimiter:
@@ -78,7 +84,7 @@ def image_key(clean: CleanImage, judge_version: str = JUDGE_VERSION) -> str:
 
 
 def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
-               rate_limit: int | None = None, ng_words: list[str] | None = None,
+               rate_limit: int | None = None, daily_limit: int | None = None, ng_words: list[str] | None = None,
                admin_token: str | None = None, public_url: str | None = None,
                dist_dir: Path | None = None, client_ip_header: str | None = None) -> FastAPI:
     data_dir = data_dir or Path(os.environ.get("BIRDMAN_DATA_DIR", BASE_DIR / "data"))
@@ -88,6 +94,7 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
     store = FlightStore(data_dir / "birdman.sqlite")
     limiter = RateLimiter(rate_limit if rate_limit is not None
                           else int(os.environ.get("BIRDMAN_RATE_LIMIT", "10")))
+    daily_limit = daily_limit if daily_limit is not None else int(os.environ.get("BIRDMAN_DAILY_LIMIT", "100"))
     ng = ng_words if ng_words is not None else load_ng_words(os.environ.get("BIRDMAN_NG_WORDS_FILE"))
     admin_token = admin_token if admin_token is not None else os.environ.get("BIRDMAN_ADMIN_TOKEN", "")
     public_url = (public_url if public_url is not None else os.environ.get("BIRDMAN_PUBLIC_URL", "")).rstrip("/")
@@ -162,6 +169,11 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
         # 同じ画像は同じ審査結果・同じ飛行にする (運だけを狙った連投を防ぎ、API 料金も節約する)
         evaluation = store.find_evaluation(key)
         if evaluation is None:
+            # API を呼ぶ前に数える。失敗や拒否でも料金がかかりうるので、数えた分は戻さない
+            if daily_limit > 0 and not store.reserve_judgement(judge_day(), daily_limit):
+                logger.warning("daily judgement limit reached (%d)", daily_limit)
+                raise HTTPException(status_code=429, detail={
+                    "error": "本日の審査の受付は終了しました。日本時間の 0 時に再開します。"})
             try:
                 # Claude の審査は数十秒かかる同期処理なので、別スレッドで実行して
                 # その間も他のリクエスト (ランキング表示など) に応答できるようにする

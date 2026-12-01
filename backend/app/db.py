@@ -24,6 +24,10 @@ CREATE TABLE IF NOT EXISTS flights (
     image_key TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_flights_distance ON flights (distance_m DESC);
+CREATE TABLE IF NOT EXISTS judge_usage (
+    day TEXT PRIMARY KEY,
+    count INTEGER NOT NULL
+);
 """
 
 # 列を足すときは、既存のデータベースにもここで追加する (CREATE TABLE IF NOT EXISTS は既存の表を変えないため)
@@ -92,6 +96,19 @@ class FlightStore:
                 (image_key,),
             ).fetchone()
         return json.loads(row["evaluation_json"]) if row else None
+
+    def reserve_judgement(self, day: str, limit: int) -> bool:
+        """その日の審査を 1 件ぶん数える。すでに limit 件なら数えずに False。
+
+        1 つの SQL で確認と加算をするので、同時に投稿されても上限を超えない。
+        """
+        with self._conn() as conn:
+            cur = conn.execute(
+                """INSERT INTO judge_usage (day, count) VALUES (?, 1)
+                   ON CONFLICT (day) DO UPDATE SET count = count + 1 WHERE count < ?""",
+                (day, limit),
+            )
+            return cur.rowcount == 1
 
     def delete(self, flight_id: int) -> str | None:
         """記録を消し、その画像ファイル名を返す。記録が無ければ None。"""
