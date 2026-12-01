@@ -8,6 +8,8 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .phash import hamming
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS flights (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -30,6 +32,7 @@ CREATE INDEX IF NOT EXISTS idx_flights_distance ON flights (distance_m DESC);
 MIGRATIONS = [
     ("image_key", "ALTER TABLE flights ADD COLUMN image_key TEXT"),
     ("glyph", "ALTER TABLE flights ADD COLUMN glyph TEXT"),  # 「文字から設計」の文字 (それ以外は NULL)
+    ("image_phash", "ALTER TABLE flights ADD COLUMN image_phash TEXT"),  # dHash の 16 進文字列 (近重複の検知用)
 ]
 INDEXES = """
 CREATE INDEX IF NOT EXISTS idx_flights_image_key ON flights (image_key);
@@ -61,12 +64,12 @@ class FlightStore:
 
     def insert(self, *, pilot_name: str, evaluation: dict, distance_m: float,
                failure: str, wind_ms: float, path: list[dict], image_file: str,
-               image_key: str | None = None, glyph: str | None = None) -> int:
+               image_key: str | None = None, glyph: str | None = None, image_phash: str | None = None) -> int:
         with self._conn() as conn:
             cur = conn.execute(
                 """INSERT INTO flights (pilot_name, design_name, aircraft_type, distance_m,
-                   failure, wind_ms, evaluation_json, path_json, image_file, created_at, image_key, glyph)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   failure, wind_ms, evaluation_json, path_json, image_file, created_at, image_key, glyph, image_phash)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     pilot_name,
                     evaluation.get("design_name", "")[:30] or "名無し号",
@@ -80,6 +83,7 @@ class FlightStore:
                     datetime.now(timezone.utc).isoformat(timespec="seconds"),
                     image_key,
                     glyph,
+                    image_phash,
                 ),
             )
             return int(cur.lastrowid)
@@ -92,6 +96,21 @@ class FlightStore:
                 (image_key,),
             ).fetchone()
         return json.loads(row["evaluation_json"]) if row else None
+
+    def nearest_similar(self, pilot_name: str, phash: int, exclude_id: int) -> dict | None:
+        """同じパイロットの記録のうち、見た目が最も近いもの。無ければ None。"""
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT id, image_phash FROM flights"
+                " WHERE pilot_name = ? AND image_phash IS NOT NULL AND id != ?",
+                (pilot_name, exclude_id),
+            ).fetchall()
+        best = None
+        for row in rows:
+            distance = hamming(phash, int(row["image_phash"], 16))
+            if best is None or distance < best["hamming"]:
+                best = {"flight_id": row["id"], "hamming": distance}
+        return best
 
     def delete(self, flight_id: int) -> str | None:
         """記録を消し、その画像ファイル名を返す。記録が無ければ None。"""

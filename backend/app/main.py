@@ -36,6 +36,7 @@ from .glyph import is_single_glyph
 from .images import CleanImage, InvalidImage, sanitize
 from .judge import JUDGE_VERSION, Judge, JudgeError, default_judge
 from .moderation import contains_ng_word, load_ng_words
+from .phash import NEAR_DUPLICATE_MAX_HAMMING, dhash
 from .physics import simulate
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -179,6 +180,9 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
         image_file = f"{uuid.uuid4().hex}.{clean.ext}"
         (upload_dir / image_file).write_bytes(clean.data)
 
+        # 見た目の近さ用のハッシュ (拡大や再圧縮をした「ほぼ同じ絵」を見つけるため)
+        phash_value = await run_in_threadpool(dhash, clean.data)
+
         flight_id = store.insert(
             pilot_name=pilot_name,
             evaluation=evaluation,
@@ -189,8 +193,14 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
             image_file=image_file,
             image_key=key,
             glyph=glyph or None,
+            image_phash=format(phash_value, "016x"),
         )
-        return store.get(flight_id)
+        flight = store.get(flight_id)
+        # 近重複でも拒否はせず、同じパイロットの前の記録とほぼ同じことを知らせるだけ
+        similar = store.nearest_similar(pilot_name, phash_value, exclude_id=flight_id)
+        if similar and similar["hamming"] <= NEAR_DUPLICATE_MAX_HAMMING:
+            flight["similar_to"] = similar
+        return flight
 
     @app.get("/api/flights")
     def ranking(limit: int = 50, period: Literal["all", "week", "month"] = "all",

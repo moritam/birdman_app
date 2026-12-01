@@ -343,3 +343,50 @@ def test_rate_limit_uses_the_proxy_client_ip_header(tmp_path):
     assert post_from("203.0.113.1", (1, 2, 3)).status_code == 201
     assert post_from("203.0.113.1", (4, 5, 6)).status_code == 429  # 同じ人は制限される
     assert post_from("203.0.113.2", (7, 8, 9)).status_code == 201  # 別の人は制限されない
+
+
+def _wing_png(scale=1) -> bytes:
+    from PIL import ImageDraw
+    img = Image.new("RGB", (200, 120), "white")
+    d = ImageDraw.Draw(img)
+    d.line([(10, 66), (100, 42), (190, 66)], fill="black", width=5)
+    d.ellipse([80, 48, 120, 84], fill="black")
+    if scale != 1:
+        img = img.resize((200 * scale, 120 * scale), Image.LANCZOS)
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def _noise_png() -> bytes:
+    import random
+    rnd = random.Random(7)
+    img = Image.new("L", (200, 120))
+    img.putdata([rnd.randrange(256) for _ in range(200 * 120)])
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_near_duplicate_by_same_pilot_is_reported(client):
+    first = post(client, image=_wing_png()).json()
+    assert "similar_to" not in first
+    res = post(client, image=_wing_png(2))
+    assert res.status_code == 201  # 拒否はしない
+    similar = res.json()["similar_to"]
+    assert similar["flight_id"] == first["id"]
+    assert similar["hamming"] <= 5
+
+
+def test_unrelated_image_has_no_similar_to(client):
+    post(client, image=_wing_png())
+    res = post(client, image=_noise_png())
+    assert res.status_code == 201
+    assert "similar_to" not in res.json()
+
+
+def test_similar_image_by_other_pilot_is_not_reported(client):
+    post(client, name="太郎", image=_wing_png())
+    res = post(client, name="花子", image=_wing_png(2))
+    assert res.status_code == 201
+    assert "similar_to" not in res.json()

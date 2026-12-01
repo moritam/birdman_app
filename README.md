@@ -198,7 +198,7 @@ curl -X DELETE -H "Authorization: Bearer $BIRDMAN_ADMIN_TOKEN" https://your-doma
 
 | メソッド | パス | 内容 |
 | --- | --- | --- |
-| `POST` | `/api/flights` | 設計図を投稿して飛行する（multipart: `pilot_name`, `image`、任意で `glyph`）。`glyph` は「文字から設計」の文字 1 文字で、記録・ランキング・カード画像の印に使うだけ（審査や距離には影響しない）。画像は PNG・JPEG・GIF・WebP、15MB まで（保存前に縮小し、位置情報などを削除） |
+| `POST` | `/api/flights` | 設計図を投稿して飛行する（multipart: `pilot_name`, `image`、任意で `glyph`）。`glyph` は「文字から設計」の文字 1 文字で、記録・ランキング・カード画像の印に使うだけ（審査や距離には影響しない）。画像は PNG・JPEG・GIF・WebP、15MB まで（保存前に縮小し、位置情報などを削除）。同じパイロットの過去の記録と見た目がほぼ同じ（dHash のハミング距離 5 以下）なら、応答に `similar_to: {flight_id, hamming}` が付く（拒否はせず知らせるだけ） |
 | `GET` | `/api/flights?limit=50` | ランキング（距離の降順、最大 200 件）。`period=week\|month`（直近 7 日・30 日）、`type=glider\|human_powered_prop`、`pilot=<名前>`、`glyph=true`（文字から設計の機体だけ）で絞り込める。順位は期間・種類で絞った中での順位で、`pilot` はその順位のまま本人の記録だけを返す |
 | `GET` | `/api/flights/{id}` | 飛行記録の詳細（講評・採点・飛行経路・順位を含む） |
 | `GET` | `/api/flights/{id}/card.png` | シェア用のカード画像（1200×630。機体名・距離・順位入り。SNS のプレビューに使う） |

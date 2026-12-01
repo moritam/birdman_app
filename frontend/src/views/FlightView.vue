@@ -96,6 +96,11 @@ function replay() {
       @finished="landed = true"
     />
 
+    <p v-if="flight.similar_to" class="flyer mt-5 p-4 text-sm">
+      ⚠️ この設計図は、あなたの前回の記録とほぼ同じです。少し変えてみると新しい審査になります。
+      <RouterLink :to="`/flights/${flight.similar_to.flight_id}`" class="font-bold text-blood underline">前回の記録を見る</RouterLink>
+    </p>
+
     <Transition enter-from-class="opacity-0 translate-y-4" enter-active-class="transition duration-500">
       <section v-if="landed" class="mt-5 space-y-5">
         <div class="flyer p-6 text-center">
