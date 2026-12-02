@@ -407,3 +407,211 @@ def test_static_files_are_cached(spa_client, tmp_path):
     assert spa_client.get("/assets/missing.js").status_code == 404
     image_url = post(spa_client).json()["image_url"]
     assert spa_client.get(image_url).headers["cache-control"] == "public, max-age=3600"
+def _wing_png(scale=1) -> bytes:
+    from PIL import ImageDraw
+    img = Image.new("RGB", (200, 120), "white")
+    d = ImageDraw.Draw(img)
+    d.line([(10, 66), (100, 42), (190, 66)], fill="black", width=5)
+    d.ellipse([80, 48, 120, 84], fill="black")
+    if scale != 1:
+        img = img.resize((200 * scale, 120 * scale), Image.LANCZOS)
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def _noise_png() -> bytes:
+    import random
+    rnd = random.Random(7)
+    img = Image.new("L", (200, 120))
+    img.putdata([rnd.randrange(256) for _ in range(200 * 120)])
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_near_duplicate_by_same_pilot_is_reported(client):
+    first = post(client, image=_wing_png()).json()
+    assert "similar_to" not in first
+    res = post(client, image=_wing_png(2))
+    assert res.status_code == 201  # 拒否はしない
+    similar = res.json()["similar_to"]
+    assert similar["flight_id"] == first["id"]
+    assert similar["hamming"] <= 5
+
+
+def test_unrelated_image_has_no_similar_to(client):
+    post(client, image=_wing_png())
+    res = post(client, image=_noise_png())
+    assert res.status_code == 201
+    assert "similar_to" not in res.json()
+
+
+def test_similar_image_by_other_pilot_is_not_reported(client):
+    post(client, name="太郎", image=_wing_png())
+    res = post(client, name="花子", image=_wing_png(2))
+    assert res.status_code == 201
+    assert "similar_to" not in res.json()
+
+
+# --- 運営用の計器盤 (GET /api/admin/stats) ---
+
+def test_admin_stats_disabled_without_admin_token(client):
+    assert client.get("/api/admin/stats").status_code == 404
+
+
+def test_admin_stats_requires_the_right_token(tmp_path):
+    client = TestClient(create_app(data_dir=tmp_path, judge=FakeJudge(), rate_limit=0, admin_token="secret"))
+    assert client.get("/api/admin/stats").status_code == 401
+    assert client.get("/api/admin/stats", headers={"Authorization": "Bearer wrong"}).status_code == 401
+    assert client.get("/api/admin/stats", headers={"Authorization": "Bearer secret"}).status_code == 200
+
+
+def test_admin_stats_counts_posts_judge_calls_and_cache_hits(tmp_path):
+    from datetime import datetime, timezone
+    judge = CountingJudge()
+    client = TestClient(create_app(data_dir=tmp_path, judge=judge, rate_limit=0, admin_token="secret"))
+    post(client, name="一人目")
+    post(client, name="二人目")  # 同じ画像なので審査は使い回し
+    body = client.get("/api/admin/stats", headers={"Authorization": "Bearer secret"}).json()
+    assert body["totals"] == {"posts": 2, "judge_calls": 1, "cache_hits": 1, "cache_hit_rate": 0.5}
+    today = datetime.now(timezone.utc).date().isoformat()
+    assert {"date": today, "posts": 2, "judge_calls": 1, "cache_hits": 1} in body["days"]
+    assert len(body["models"]) == 1 and body["models"][0]["judge_calls"] == 1
+    assert body["models"][0]["model"]  # 審査の version 文字列
+
+
+def test_admin_stats_days_is_clamped(tmp_path):
+    client = TestClient(create_app(data_dir=tmp_path, judge=FakeJudge(), rate_limit=0, admin_token="secret"))
+    for days in (0, 100000):
+        res = client.get(f"/api/admin/stats?days={days}", headers={"Authorization": "Bearer secret"})
+        assert res.status_code == 200
+
+
+# --- シーズン制と殿堂入り ---
+
+def _month_ago(n: int) -> str:
+    """n か月前の月の 15 日 (UTC) の created_at。"""
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    index = now.year * 12 + now.month - 1 - n
+    return f"{index // 12:04d}-{index % 12 + 1:02d}-15T12:00:00+00:00"
+
+
+def _season_of(created_at: str) -> str:
+    return created_at[:7]
+
+
+@pytest.fixture
+def season_setup(tmp_path):
+    """先々月 3 件・先月 12 件・今月 2 件の記録を持つクライアントと、その id を返す。"""
+    import sqlite3
+    client = TestClient(create_app(data_dir=tmp_path, judge=FakeJudge(), rate_limit=0, admin_token="secret"))
+    ids = [post(client, name=f"P{i}", image=make_png((i * 10, 90, 160))).json()["id"] for i in range(17)]
+    groups = {2: ids[:3], 1: ids[3:15], 0: ids[15:]}
+    with sqlite3.connect(tmp_path / "birdman.sqlite") as db:
+        for months, group in groups.items():
+            for n, flight_id in enumerate(group):
+                db.execute("UPDATE flights SET created_at = ?, distance_m = ? WHERE id = ?",
+                           (_month_ago(months), 100.0 + n * 10 + months * 1000, flight_id))
+    return client, groups
+
+
+def test_hall_of_fame_closes_past_seasons_with_top_records(season_setup):
+    client, groups = season_setup
+    body = client.get("/api/hall-of-fame").json()
+    assert [s["season"] for s in body] == [_season_of(_month_ago(1)), _season_of(_month_ago(2))]  # 今月は無い・新しい順
+    last_month, two_months_ago = body
+    assert len(last_month["entries"]) == 10  # 12 件のうち上位 10 件
+    distances = [e["distance_m"] for e in last_month["entries"]]
+    assert distances == sorted(distances, reverse=True)
+    assert [e["rank"] for e in last_month["entries"]] == list(range(1, 11))
+    assert last_month["entries"][0]["id"] == groups[1][-1]
+    assert len(two_months_ago["entries"]) == 3
+
+
+def test_hall_of_fame_is_idempotent(season_setup):
+    client, _ = season_setup
+    first = client.get("/api/hall-of-fame").json()
+    assert client.get("/api/hall-of-fame").json() == first
+
+
+def test_season_ranking_has_only_this_months_records(season_setup):
+    client, groups = season_setup
+    flights = client.get("/api/flights?period=season").json()
+    assert sorted(f["id"] for f in flights) == sorted(groups[0])
+    assert [f["rank"] for f in flights] == [1, 2]
+
+
+def test_closing_seasons_keeps_all_time_ranking(season_setup):
+    client, _ = season_setup
+    client.get("/api/hall-of-fame")
+    assert len(client.get("/api/flights?limit=100").json()) == 17
+
+
+def test_admin_close_seasons(season_setup, tmp_path):
+    client, _ = season_setup
+    assert client.post("/api/admin/seasons/close").status_code == 401
+    assert client.post("/api/admin/seasons/close", headers={"Authorization": "Bearer wrong"}).status_code == 401
+    res = client.post("/api/admin/seasons/close", headers={"Authorization": "Bearer secret"})
+    assert res.status_code == 200
+    assert res.json() == {"closed": [_season_of(_month_ago(2)), _season_of(_month_ago(1))]}
+    # 2 回目は締めるものが無い
+    again = client.post("/api/admin/seasons/close", headers={"Authorization": "Bearer secret"})
+    assert again.json() == {"closed": []}
+
+
+def test_admin_close_seasons_is_disabled_without_token(client):
+    assert client.post("/api/admin/seasons/close").status_code == 404
+
+
+def test_pilot_profile_summarizes_one_pilots_flights(tmp_path):
+    import sqlite3
+    client = TestClient(create_app(data_dir=tmp_path, judge=FakeJudge(), rate_limit=0))
+    ids = [post(client, name=n, image=make_png((i * 40, 90, 160))).json()["id"]
+           for i, n in enumerate(["花子", "太郎", "花子", "花子"])]
+    with sqlite3.connect(tmp_path / "birdman.sqlite") as db:
+        # 投稿順と日時順をずらす (履歴は created_at の古い順)
+        for id_, at in zip(ids, ["2024-03-01", "2024-01-01", "2024-01-01", "2024-02-01"]):
+            db.execute("UPDATE flights SET created_at = ? WHERE id = ?", (f"{at}T00:00:00+00:00", id_))
+        for id_, dist, failure in zip(ids, [50, 999, 80, 80], ["stall", "none", "stall", "spiral"]):
+            db.execute("UPDATE flights SET distance_m = ?, failure = ? WHERE id = ?", (dist, failure, id_))
+
+    body = client.get("/api/pilots/花子").json()
+    assert body["pilot_name"] == "花子"
+    assert body["total_flights"] == 3
+    assert body["best_distance"] == 80
+    assert body["best_flight_id"] == ids[2]  # 同距離なら古い方
+    assert [f["id"] for f in body["history"]] == [ids[2], ids[3], ids[0]]
+    assert body["failure_counts"] == {"stall": 2, "spiral": 1}
+    assert body["common_failure"] == "stall"
+    assert body["first_at"].startswith("2024-01-01") and body["last_at"].startswith("2024-03-01")
+    assert "path" not in body["history"][0]
+
+    other = client.get("/api/pilots/太郎").json()
+    assert other["total_flights"] == 1
+    assert other["failure_counts"] == {"none": 1}
+    assert other["common_failure"] is None
+
+
+def test_unknown_pilot_is_404(client):
+    res = client.get("/api/pilots/いない人")
+    assert res.status_code == 404
+    assert res.json()["detail"]["error"] == "パイロットが見つかりません。"
+
+
+def test_flight_detail_points_to_the_pilots_previous_flight(client):
+    first = post(client, name="花子", image=make_png((10, 90, 160))).json()
+    other = post(client, name="太郎", image=make_png((90, 10, 160))).json()
+    second = post(client, name="花子", image=make_png((160, 90, 10))).json()
+
+    prev = client.get(f"/api/flights/{second['id']}").json()["previous"]
+    assert prev["id"] == first["id"]  # 間に挟んだ別パイロットは飛ばす
+    assert prev["design_name"] == first["design_name"]
+    assert prev["distance_m"] == first["distance_m"]
+    assert prev["failure"] == first["failure"]
+    assert prev["created_at"] == first["created_at"]
+    assert prev["scores"] == first["evaluation"]["scores"]
+
+    assert client.get(f"/api/flights/{first['id']}").json()["previous"] is None
+    assert client.get(f"/api/flights/{other['id']}").json()["previous"] is None

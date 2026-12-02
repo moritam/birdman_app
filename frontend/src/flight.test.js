@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
-  BREAKUP_AT, RUNUP_SEC, commentary, currentLine, debris, flightDuration, positionAt, progress, samplePath,
+  BREAKUP_AT, RUNUP_SEC, commentary, currentLine, debris, flightDuration, positionAt, prefersReducedMotion, progress, samplePath, timeScale,
 } from './flight.js'
 
 // physics.build_path の素直な滑空と同じ形
@@ -82,5 +82,20 @@ describe('空中分解の破片', () => {
     assert.notDeepEqual(debris(7), debris(8))
     assert.equal(debris(7, 4).length, 4)
     assert.ok(debris(0).every((p) => p.vy < 0)) // 最初は上に跳ねる
+  })
+})
+
+describe('動きの軽減', () => {
+  it('動きを減らす設定では時間が 20 倍速、そうでなければ等速', () => {
+    assert.equal(timeScale(true), 20)
+    assert.equal(timeScale(false), 1)
+  })
+
+  it('最長の飛行でも、20 倍速なら 1 秒未満で終わる', () => {
+    assert.ok((RUNUP_SEC + flightDuration(1e9) + 1.6) / timeScale(true) < 1)
+  })
+
+  it('window が無い Node 環境では prefersReducedMotion は false', () => {
+    assert.equal(prefersReducedMotion(), false)
   })
 })

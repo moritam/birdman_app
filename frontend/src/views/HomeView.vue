@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { createFlight, getRanking } from '../api.js'
+import { createFlightJob, getRanking } from '../api.js'
 import RankingTable from '../components/RankingTable.vue'
 import JudgingOverlay from '../components/JudgingOverlay.vue'
 
@@ -51,8 +51,8 @@ async function submit() {
   fieldErrors.value = {}
   try {
     try { localStorage.setItem(NAME_KEY, pilotName.value.trim()) } catch { /* 保存できなくても続ける */ }
-    const flight = await createFlight(pilotName.value.trim(), file.value)
-    router.push({ name: 'flight', params: { id: flight.id } })
+    const job = await createFlightJob(pilotName.value.trim(), file.value)
+    router.push({ name: 'job', params: { jobId: job.job_id } })
   } catch (e) {
     error.value = e.message
     fieldErrors.value = e.errors ?? {}

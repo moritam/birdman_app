@@ -29,15 +29,50 @@ export async function createFlight(pilotName, imageFile, glyph = '') {
   return flight
 }
 
+// 非同期の投稿: すぐ { job_id, status: 'judging' } が返る。審査の結果は getFlightJob で取りに行く。
+// 入力の誤りなどは createFlight と同じ形の Error になる
+export function createFlightJob(pilotName, imageFile, glyph = '') {
+  const form = new FormData()
+  form.append('pilot_name', pilotName)
+  if (glyph) form.append('glyph', glyph)
+  form.append('image', imageFile)
+  return request('/api/flight-jobs', { method: 'POST', body: form })
+}
+
+// { job_id, status: 'judging' | 'done' | 'error', flight, error }。無い job_id は status 404 の Error
+export function getFlightJob(jobId) {
+  return request(`/api/flight-jobs/${encodeURIComponent(jobId)}`)
+}
+
+// ジョブ完了後に、結果画面で同じ記録を再取得しないよう cache に入れる
+export function primeFlightCache(flight) {
+  cache.set(String(flight.id), flight)
+}
+
 export async function getFlight(id) {
   return cache.get(String(id)) ?? request(`/api/flights/${id}`)
 }
 
-// filters: { period: 'all' | 'week' | 'month', type: 'glider' | 'human_powered_prop', pilot, glyph: true }
+// filters: { period: 'all' | 'season' | 'week' | 'month', type: 'glider' | 'human_powered_prop', pilot, glyph: true }
 export function getRanking(limit = 50, filters = {}) {
   const params = new URLSearchParams({ limit })
   for (const [k, v] of Object.entries(filters)) if (v && v !== 'all') params.set(k, v)
   return request(`/api/flights?${params}`)
+}
+
+// パイロット個人ページ用のまとめ。記録が無ければ status 404 の Error になる
+export function getPilot(name) {
+  return request(`/api/pilots/${encodeURIComponent(name)}`)
+}
+
+// 殿堂入り: [{ season: 'YYYY-MM', entries: [記録...] }] (新しいシーズンから)
+export function getHallOfFame() {
+  return request('/api/hall-of-fame')
+}
+
+// 運営用の計器盤の数字。運営者トークンが違うと status 401 の Error になる
+export function getAdminStats(token, days = 30) {
+  return request(`/api/admin/stats?days=${days}`, { headers: { Authorization: `Bearer ${token}` } })
 }
 
 export const FAILURE_LABELS = {

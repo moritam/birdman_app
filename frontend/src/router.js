@@ -4,6 +4,9 @@ import FlightView from './views/FlightView.vue'
 import RankingView from './views/RankingView.vue'
 import DesignView from './views/DesignView.vue'
 import NotFoundView from './views/NotFoundView.vue'
+import PilotView from './views/PilotView.vue'
+import JobView from './views/JobView.vue'
+import AdminView from './views/AdminView.vue'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -12,6 +15,9 @@ const router = createRouter({
     { path: '/flights/:id', name: 'flight', component: FlightView, props: true },
     { path: '/design', name: 'design', component: DesignView },
     { path: '/ranking', name: 'ranking', component: RankingView },
+    { path: '/pilots/:name', name: 'pilot', component: PilotView, props: true },
+    { path: '/jobs/:jobId', name: 'job', component: JobView, props: true },
+    { path: '/admin', name: 'admin', component: AdminView },
     { path: '/:path(.*)*', name: 'notfound', component: NotFoundView },
   ],
   scrollBehavior: () => ({ top: 0 }),

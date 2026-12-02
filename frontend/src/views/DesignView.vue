@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { createFlight } from '../api.js'
+import { createFlightJob } from '../api.js'
 import { PARAMS, SPAR_MATERIALS, defaultDesign, normalizeDesign } from '../design.js'
 import { svgToCanvas, svgToPngFile } from '../svgToPng.js'
 import { designFromGlyph, firstGrapheme, measureGlyph } from '../glyph.js'
@@ -122,8 +122,8 @@ async function submit() {
     const file = mode.value === 'sketch'
       ? await sketch.value.toFile()
       : await svgToPngFile(drawing.value.svg, 'design.png')
-    const flight = await createFlight(pilotName.value.trim(), file, submitGlyph.value)
-    router.push({ name: 'flight', params: { id: flight.id } })
+    const job = await createFlightJob(pilotName.value.trim(), file, submitGlyph.value)
+    router.push({ name: 'job', params: { jobId: job.job_id } })
   } catch (e) {
     error.value = e.message
     fieldErrors.value = e.errors ?? {}

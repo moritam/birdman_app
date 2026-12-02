@@ -1,10 +1,15 @@
 """鳥人間コンテスト風アプリの API サーバー。
 
 POST   /api/flights          設計図を投稿して飛行 (審査 → 距離計算 → 記録)
-GET    /api/flights          ランキング (距離の降順。period=week|month・type・pilot・glyph で絞り込める)
+POST   /api/flight-jobs      非同期の投稿 (すぐ job_id を返し、裏で審査する)
+GET    /api/flight-jobs/{job_id}  審査の状態 (judging|done|error) と結果の取得 (ポーリング用)
+GET    /api/flights          ランキング (距離の降順。period=week|month|season・type・pilot・glyph で絞り込める)
 GET    /api/flights/{id}     飛行記録の詳細 (アニメーション用の経路・講評を含む)
 GET    /api/flights/{id}/card.png  シェア用のカード画像 (SNS のプレビューに使う)
 DELETE /api/flights/{id}     記録の削除 (運営者用。BIRDMAN_ADMIN_TOKEN が必要)
+GET    /api/hall-of-fame     殿堂入り (終わったシーズンの上位 10 件。呼ぶと過去のシーズンを自動で締める)
+POST   /api/admin/seasons/close  終わったシーズンを今すぐ締める (運営者用)
+GET    /api/admin/stats      運営用の計器盤の数字 (日ごとの投稿・審査・キャッシュ命中。同じトークンが必要)
 GET    /api/health           死活監視用
 GET    /uploads/{file}       投稿された設計図の画像
 """
@@ -24,18 +29,19 @@ from pathlib import Path
 from typing import Literal
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import ogp
 from .card import render_card
-from .db import FlightStore
+from .db import FlightStore, season_bounds, season_of
 from .glyph import is_single_glyph
 from .images import CleanImage, InvalidImage, sanitize
 from .judge import JUDGE_VERSION, Judge, JudgeError, default_judge
 from .moderation import contains_ng_word, load_ng_words
+from .phash import NEAR_DUPLICATE_MAX_HAMMING, dhash
 from .physics import simulate
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -47,8 +53,12 @@ logger = logging.getLogger(__name__)
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 MAX_NAME_LEN = 20
 # 画面のある URL (frontend/src/router.js と合わせる)。ほかは 404 で返す
-SPA_PAGES = {"", "design", "ranking"}
+SPA_PAGES = {"", "design", "ranking", "admin"}
+# メモリに残す審査ジョブの上限 (超えたら古いものから消す)
+MAX_JOBS = 200
 FLIGHT_PAGE = re.compile(r"flights/(\d+)/?")
+PILOT_PAGE = re.compile(r"pilots/[^/]+/?")
+JOB_PAGE = re.compile(r"jobs/[^/]+/?")
 # ランキングの期間 (直近の日数)
 PERIOD_DAYS = {"week": 7, "month": 30}
 # 1 日の審査件数は日本時間の 0 時で区切る (サーバーの時計は UTC のことが多いので、明示する)
@@ -70,6 +80,15 @@ class CachedStaticFiles(StaticFiles):
 
 def judge_day() -> str:
     return datetime.now(JST).date().isoformat()
+
+
+class SubmissionError(Exception):
+    """投稿の処理 (審査・記録) の失敗。detail は HTTP 応答の detail と同じ形。"""
+
+    def __init__(self, status_code: int, detail: dict) -> None:
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
 
 
 class RateLimiter:
@@ -118,12 +137,20 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
     client_ip_header = (client_ip_header if client_ip_header is not None
                         else os.environ.get("BIRDMAN_CLIENT_IP_HEADER", "")).strip()
     judge_instance: Judge | None = judge
+    jobs: dict[str, dict] = {}  # 非同期審査のジョブ (job_id → 状態)
 
     def get_judge() -> Judge:
         nonlocal judge_instance
         if judge_instance is None:
             judge_instance = default_judge()
         return judge_instance
+
+    def require_admin(authorization: str) -> None:
+        if not admin_token:
+            raise HTTPException(status_code=404)  # 運営者のトークンが未設定なら機能ごと無効
+        given = authorization.removeprefix("Bearer ").strip()
+        if not secrets.compare_digest(given.encode(), admin_token.encode()):
+            raise HTTPException(status_code=401, detail={"error": "認証に失敗しました。"})
 
     def client_ip(request: Request) -> str:
         if client_ip_header and (value := request.headers.get(client_ip_header, "").strip()):
@@ -136,14 +163,10 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
 
     app = FastAPI(title="Birdman Contest API")
 
-    @app.post("/api/flights", status_code=201)
-    async def create_flight(
-        request: Request,
-        pilot_name: str = Form(""),
-        glyph: str = Form(""),
-        image: UploadFile | None = File(None),
-        judge: Judge = Depends(get_judge),
-    ):
+    async def validate_submission(request: Request, pilot_name: str, glyph: str,
+                                  image: UploadFile | None) -> tuple[str, str, CleanImage]:
+        """投稿の入力検査とレート制限。同期の POST /api/flights と非同期の POST /api/flight-jobs で共通。
+        問題があれば HTTPException (422 / 429) を投げる。"""
         pilot_name = pilot_name.strip()
         errors = {}
         if not pilot_name:
@@ -180,31 +203,43 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
                 "error": "投稿が多すぎます。1 時間ほど待ってからもう一度お試しください。"})
 
         assert clean is not None
-        key = image_key(clean, getattr(judge, "version", JUDGE_VERSION))
+        return pilot_name, glyph, clean
+
+    def process_submission(pilot_name: str, glyph: str, clean: CleanImage, judge: Judge) -> dict:
+        """審査 → 飛行 → 画像保存 → 記録。時間のかかる同期処理なので、スレッドプールで呼ぶこと。
+        失敗は SubmissionError (detail は HTTP 応答の detail と同じ形)。"""
+        judge_version = getattr(judge, "version", JUDGE_VERSION)
+        key = image_key(clean, judge_version)
         # 同じ画像は同じ審査結果・同じ飛行にする (運だけを狙った連投を防ぎ、API 料金も節約する)
         evaluation = store.find_evaluation(key)
-        if evaluation is None:
-            # API を呼ぶ前に数える。失敗や拒否でも料金がかかりうるので、数えた分は戻さない
+        if evaluation is not None:
+            store.record_event("cache_hit", judge_version)
+        else:
+            # API を呼ぶ前に数える。失敗や拒否でも料金がかかりうるので、数えた分は戻さない。
+            # 同期・非同期 (ジョブ) のどちらの経路でも効くよう、審査の実行はここに一本化されている
             if daily_limit > 0 and not store.reserve_judgement(judge_day(), daily_limit):
                 logger.warning("daily judgement limit reached (%d)", daily_limit)
-                raise HTTPException(status_code=429, detail={
+                raise SubmissionError(429, {
                     "error": "本日の審査の受付は終了しました。日本時間の 0 時に再開します。"})
             try:
-                # Claude の審査は数十秒かかる同期処理なので、別スレッドで実行して
-                # その間も他のリクエスト (ランキング表示など) に応答できるようにする
-                evaluation = await run_in_threadpool(judge.evaluate, clean.data, clean.media_type)
+                # Claude の審査は数十秒かかる
+                evaluation = judge.evaluate(clean.data, clean.media_type)
             except JudgeError as e:
-                raise HTTPException(status_code=502, detail={"error": str(e)}) from e
+                raise SubmissionError(502, {"error": str(e)}) from e
+            store.record_event("judge", judge_version)
 
         if evaluation.get("is_appropriate") is False:
             logger.info("rejected inappropriate image (key=%s)", key[:12])
-            raise HTTPException(status_code=422, detail={"errors": {
+            raise SubmissionError(422, {"errors": {
                 "image": "この画像は公開ランキングに載せられないため、投稿できません。"}})
 
         result = simulate(evaluation, seed=int(key[:16], 16))
 
         image_file = f"{uuid.uuid4().hex}.{clean.ext}"
         (upload_dir / image_file).write_bytes(clean.data)
+
+        # 見た目の近さ用のハッシュ (拡大や再圧縮をした「ほぼ同じ絵」を見つけるため)
+        phash_value = dhash(clean.data)
 
         flight_id = store.insert(
             pilot_name=pilot_name,
@@ -216,19 +251,96 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
             image_file=image_file,
             image_key=key,
             glyph=glyph or None,
+            image_phash=format(phash_value, "016x"),
         )
-        return store.get(flight_id)
+        flight = store.get(flight_id)
+        # 近重複でも拒否はせず、同じパイロットの前の記録とほぼ同じことを知らせるだけ
+        similar = store.nearest_similar(pilot_name, phash_value, exclude_id=flight_id)
+        if similar and similar["hamming"] <= NEAR_DUPLICATE_MAX_HAMMING:
+            flight["similar_to"] = similar
+        return flight
+
+    @app.post("/api/flights", status_code=201)
+    async def create_flight(
+        request: Request,
+        pilot_name: str = Form(""),
+        glyph: str = Form(""),
+        image: UploadFile | None = File(None),
+        judge: Judge = Depends(get_judge),
+    ):
+        pilot_name, glyph, clean = await validate_submission(request, pilot_name, glyph, image)
+        try:
+            # 審査は同期処理なので別スレッドで実行し、その間も他のリクエストに応答できるようにする
+            return await run_in_threadpool(process_submission, pilot_name, glyph, clean, judge)
+        except SubmissionError as e:
+            raise HTTPException(status_code=e.status_code, detail=e.detail) from e
+
+    def run_job(job_id: str, pilot_name: str, glyph: str, clean: CleanImage, judge: Judge) -> None:
+        """裏で審査して jobs を更新する (通常の def なので FastAPI がスレッドプールで実行する)。"""
+        job = jobs[job_id]
+        try:
+            job["flight"] = process_submission(pilot_name, glyph, clean, judge)
+            job["status"] = "done"
+        except SubmissionError as e:
+            # 利用者向けの文言を取り出す (JudgeError は detail.error、不適切画像は detail.errors.image)
+            job["error"] = e.detail.get("error") or e.detail.get("errors", {}).get("image") or "審査に失敗しました。"
+            job["status"] = "error"
+        except Exception:  # 想定外の失敗でも「審査中」のまま固まらないようにする
+            logger.exception("flight job %s failed", job_id)
+            job["error"] = "審査中に問題が起きました。もう一度お試しください。"
+            job["status"] = "error"
+
+    @app.post("/api/flight-jobs", status_code=202)
+    async def create_flight_job(
+        request: Request,
+        background_tasks: BackgroundTasks,
+        pilot_name: str = Form(""),
+        glyph: str = Form(""),
+        image: UploadFile | None = File(None),
+        judge: Judge = Depends(get_judge),
+    ):
+        # 入力検査とレート制限は同期の POST /api/flights と同じ (エラーもその場で返す)
+        pilot_name, glyph, clean = await validate_submission(request, pilot_name, glyph, image)
+        job_id = uuid.uuid4().hex
+        jobs[job_id] = {"status": "judging", "flight": None, "error": None}
+        # 単一インスタンス前提のメモリ内管理。再起動で消え、複数台構成では共有されない。
+        # 増え続けないよう、上限を超えたら古いものから消す (dict は挿入順)
+        while len(jobs) > MAX_JOBS:
+            del jobs[next(iter(jobs))]
+        background_tasks.add_task(run_job, job_id, pilot_name, glyph, clean, judge)
+        return {"job_id": job_id, "status": "judging"}
+
+    @app.get("/api/flight-jobs/{job_id}")
+    def get_flight_job(job_id: str):
+        job = jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail={"error": "審査の受付が見つかりません。"})
+        return {"job_id": job_id, **job}
 
     @app.get("/api/flights")
-    def ranking(limit: int = 50, period: Literal["all", "week", "month"] = "all",
+    def ranking(limit: int = 50, period: Literal["all", "week", "month", "season"] = "all",
                 type: Literal["glider", "human_powered_prop", "other"] | None = None,
                 pilot: str | None = None, glyph: bool = False):
-        since = None
-        if period != "all":
+        since = until = None
+        if period == "season":  # 今月 (UTC) の大会
+            since, until = season_bounds(season_of(datetime.now(timezone.utc)))
+        elif period != "all":
             days = PERIOD_DAYS[period]
             since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
-        return store.ranking(max(1, min(limit, 200)), since=since, aircraft_type=type,
+        return store.ranking(max(1, min(limit, 200)), since=since, until=until, aircraft_type=type,
                              pilot=(pilot or "").strip() or None, glyph_only=glyph)
+
+    @app.get("/api/pilots/{name}")
+    def get_pilot(name: str):
+        profile = store.pilot_profile(name.strip())
+        if profile is None:
+            raise HTTPException(status_code=404, detail={"error": "パイロットが見つかりません。"})
+        return profile
+
+    @app.get("/api/hall-of-fame")
+    def hall_of_fame():
+        store.close_elapsed_seasons()  # 終わった月はここで自動的に締める
+        return store.hall_of_fame()
 
     @app.get("/api/flights/{flight_id}")
     def get_flight(flight_id: int):
@@ -249,17 +361,23 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
 
     @app.delete("/api/flights/{flight_id}", status_code=204, include_in_schema=False)
     def delete_flight(flight_id: int, authorization: str = Header("")):
-        if not admin_token:
-            raise HTTPException(status_code=404)  # 運営者のトークンが未設定なら機能ごと無効
-        given = authorization.removeprefix("Bearer ").strip()
-        if not secrets.compare_digest(given.encode(), admin_token.encode()):
-            raise HTTPException(status_code=401, detail={"error": "認証に失敗しました。"})
+        require_admin(authorization)
         image_file = store.delete(flight_id)
         if image_file is None:
             raise HTTPException(status_code=404, detail={"error": "記録が見つかりません。"})
         (upload_dir / image_file).unlink(missing_ok=True)
         logger.info("flight %d deleted by admin", flight_id)
         return Response(status_code=204)
+
+    @app.get("/api/admin/stats", include_in_schema=False)
+    def admin_stats(days: int = 30, authorization: str = Header("")):
+        require_admin(authorization)
+        return store.stats(max(1, min(days, 366)))
+
+    @app.post("/api/admin/seasons/close", include_in_schema=False)
+    def admin_close_seasons(authorization: str = Header("")):
+        require_admin(authorization)
+        return {"closed": store.close_elapsed_seasons()}
 
     @app.get("/api/health", include_in_schema=False)
     def health():
@@ -285,7 +403,9 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
             root = base_url(request)
             page_url = f"{root}/{path}"
             meta = ogp.site_meta(page_url)
-            found = path.rstrip("/") in SPA_PAGES
+            found = (path.rstrip("/") in SPA_PAGES
+                     or PILOT_PAGE.fullmatch(path) is not None
+                     or JOB_PAGE.fullmatch(path) is not None)
             if m := FLIGHT_PAGE.fullmatch(path):
                 flight = store.get(int(m.group(1)))
                 if flight:

@@ -65,3 +65,13 @@ body {
 @media (pointer: coarse) {
   .slider { height: 2rem; }
 }
+
+/* 「視覚効果を減らす」設定の人には、CSS の動き (フェードや移動など) も止める。
+   0 にすると transitionend などのイベントが発火しなくなるので、ほぼ 0 にしておく */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

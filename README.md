@@ -176,6 +176,8 @@ uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --forwarded-allow-ips 10.
   それを含む名前を拒否します。全角・半角、大文字・小文字、空白や記号の有無の違いはまとめて判定します。NG ワードの一覧はリポジトリに含めていません。
 - **すり抜けた投稿の削除**: `BIRDMAN_ADMIN_TOKEN` を設定すると、運営者が記録を削除できます（画像も消えます）。未設定なら削除 API は無効です。
 
+- **計器盤**: 同じトークンで `/admin` ページを開くと、日ごとの投稿数・審査実行回数・キャッシュ（審査結果の使い回し）命中率・使用モデルを見られます（トークンはこのタブの sessionStorage にだけ保存）。
+
 ```sh
 curl -X DELETE -H "Authorization: Bearer $BIRDMAN_ADMIN_TOKEN" https://your-domain.example/api/flights/123
 ```
@@ -200,11 +202,17 @@ curl -X DELETE -H "Authorization: Bearer $BIRDMAN_ADMIN_TOKEN" https://your-doma
 
 | メソッド | パス | 内容 |
 | --- | --- | --- |
-| `POST` | `/api/flights` | 設計図を投稿して飛行する（multipart: `pilot_name`, `image`、任意で `glyph`）。`glyph` は「文字から設計」の文字 1 文字で、記録・ランキング・カード画像の印に使うだけ（審査や距離には影響しない）。画像は PNG・JPEG・GIF・WebP、15MB まで（保存前に縮小し、位置情報などを削除） |
-| `GET` | `/api/flights?limit=50` | ランキング（距離の降順、最大 200 件）。`period=week\|month`（直近 7 日・30 日）、`type=glider\|human_powered_prop`、`pilot=<名前>`、`glyph=true`（文字から設計の機体だけ）で絞り込める。順位は期間・種類で絞った中での順位で、`pilot` はその順位のまま本人の記録だけを返す |
-| `GET` | `/api/flights/{id}` | 飛行記録の詳細（講評・採点・飛行経路・順位を含む） |
+| `POST` | `/api/flights` | 設計図を投稿して飛行する（multipart: `pilot_name`, `image`、任意で `glyph`）。`glyph` は「文字から設計」の文字 1 文字で、記録・ランキング・カード画像の印に使うだけ（審査や距離には影響しない）。画像は PNG・JPEG・GIF・WebP、15MB まで（保存前に縮小し、位置情報などを削除）。同じパイロットの過去の記録と見た目がほぼ同じ（dHash のハミング距離 5 以下）なら、応答に `similar_to: {flight_id, hamming}` が付く（拒否はせず知らせるだけ） |
+| `POST` | `/api/flight-jobs` | `POST /api/flights` の非同期版。入力検査とレート制限は同じ（誤りは同期的に 422 / 429）で、通れば `202` で `{job_id, status: "judging"}` をすぐ返し、審査は裏で行う。ジョブはメモリ内管理（単一インスタンス前提・再起動で消える・最新 200 件まで） |
+| `GET` | `/api/flight-jobs/{job_id}` | 審査の状況をポーリングで取る。`{job_id, status, flight, error}`。`status` は `judging`（審査中）・`done`（`flight` に `POST /api/flights` と同じ記録）・`error`（`error` に利用者向けの文言）。無い id は 404 |
+| `GET` | `/api/flights?limit=50` | ランキング（距離の降順、最大 200 件）。`period=week\|month\|season`（直近 7 日・30 日・今月 (UTC) の大会）、`type=glider\|human_powered_prop`、`pilot=<名前>`、`glyph=true`（文字から設計の機体だけ）で絞り込める。順位は期間・種類で絞った中での順位で、`pilot` はその順位のまま本人の記録だけを返す |
+| `GET` | `/api/hall-of-fame` | 殿堂入り。終わったシーズン（記録の `created_at` の年月 `YYYY-MM`、UTC）の上位 10 件を `[{season, entries}]` で新しい順に返す。呼ぶと、まだ締めていない過去のシーズンを自動で締める（記録は消さず、`hall_of_fame` 表に固定保存する） |
+| `GET` | `/api/pilots/{name}` | パイロット個人ページ用のまとめ。飛行回数・自己ベスト（距離と記録 ID）・初飛行日と最終飛行日・履歴（古い順）・失敗種別ごとの件数・よくある失敗（`none` を除く）を返す。記録が無ければ 404 |
+| `GET` | `/api/flights/{id}` | 飛行記録の詳細（講評・採点・飛行経路・順位を含む。同じパイロットの前回の記録の要約 `previous` 付き。無ければ `null`） |
 | `GET` | `/api/flights/{id}/card.png` | シェア用のカード画像（1200×630。機体名・距離・順位入り。SNS のプレビューに使う） |
 | `DELETE` | `/api/flights/{id}` | 記録の削除（運営者用。`Authorization: Bearer <BIRDMAN_ADMIN_TOKEN>`） |
+| `GET` | `/api/admin/stats?days=30` | 運営用の計器盤の数字（運営者用。`Authorization: Bearer <BIRDMAN_ADMIN_TOKEN>`）。直近 `days` 日（1〜366、UTC の日付）の日ごとの投稿数・審査実行回数・キャッシュ命中数と、合計・命中率、モデル別の審査回数 |
+| `POST` | `/api/admin/seasons/close` | 終わったシーズンを今すぐ締める（運営者用）。`{"closed": ["YYYY-MM", ...]}` を返す |
 | `GET` | `/api/health` | 死活監視用 |
 | `GET` | `/uploads/{file}` | 投稿された設計図の画像 |
 
