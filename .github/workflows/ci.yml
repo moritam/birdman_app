@@ -75,3 +75,10 @@ jobs:
           # アプリは root ではなく birdman (uid 10001) で動いている
           test "$(docker exec birdman-root sh -c 'cat /proc/1/status' | awk '/^Uid:/ {print $2}')" = "10001"
           sudo ls /tmp/rootdata | grep -q birdman.sqlite
+          # fly ssh と同じく root でバックアップ・復元しても、アプリがそのまま書き込める
+          docker exec birdman-root python -m app.backup create /tmp/b.tar.gz
+          curl -fs -F pilot_name=Later -F image=@plane.png localhost:8001/api/flights > /dev/null
+          docker exec birdman-root python -m app.backup restore /tmp/b.tar.gz
+          test "$(curl -fs localhost:8001/api/flights | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')" = "1"
+          test "$(docker exec birdman-root stat -c %u /data/birdman.sqlite)" = "10001"
+          curl -fs -F pilot_name=After -F image=@plane.png localhost:8001/api/flights > /dev/null || { docker logs birdman-root; exit 1; }
