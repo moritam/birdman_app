@@ -185,11 +185,12 @@ function replay() {
             <dl class="space-y-2">
               <div v-for="(label, key) in SCORE_LABELS" :key="key" class="flex items-center gap-2 text-sm">
                 <dt class="w-24 shrink-0 text-ink/60">{{ label }}</dt>
-                <dd class="h-3 flex-1 overflow-hidden bg-paper-dim">
+                <dd v-if="key === 'propulsion' && flight.aircraft_type === 'glider'" class="text-ink/60">対象外（滑空機）</dd>
+                <dd v-else class="h-3 flex-1 overflow-hidden bg-paper-dim">
                   <div class="h-full bg-blood" :style="{ width: `${(ev.scores?.[key] ?? 0) * 10}%` }"></div>
                 </dd>
-                <span class="w-6 text-right font-mono tabular-nums">{{ ev.scores?.[key] ?? 0 }}</span>
-                <span class="w-7 text-right font-mono text-xs tabular-nums"
+                <span v-if="key !== 'propulsion' || flight.aircraft_type !== 'glider'" class="w-6 text-right font-mono tabular-nums">{{ ev.scores?.[key] ?? 0 }}</span>
+                <span v-if="key !== 'propulsion' || flight.aircraft_type !== 'glider'" class="w-7 text-right font-mono text-xs tabular-nums"
                       :class="scoreDiff(key) > 0 ? 'text-emerald-700' : scoreDiff(key) < 0 ? 'text-rose-700' : 'text-ink/30'">
                   {{ scoreDiff(key) ? diffText(scoreDiff(key)) : '' }}
                 </span>
