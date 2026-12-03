@@ -176,8 +176,9 @@ def _draw_radar(img: Image.Image, center: tuple[int, int], radius: int,
 
 def _versus_side(img: Image.Image, draw: ImageDraw.ImageDraw, flight: dict,
                  image_path: Path | None, px: int, winner: bool) -> None:
-    """対決カードの片側 (設計図の紙・機体名・距離・パイロット名)。px は紙の左端。"""
-    py, pw, ph = 96, 400, 360
+    """対決カードの片側 (設計図の紙・機体名・距離・パイロット名)。px は紙の左端。
+    下端は判定の文言 (中央・1 行) と重ならないよう、574 までに収める。"""
+    py, pw, ph = 96, 400, 340
     if winner:
         draw.text((px + pw / 2, 62), "WINNER", font=_font("rock", 26), fill=BLOOD, anchor="ma")
     draw.rectangle((px + 10, py + 10, px + pw + 10, py + ph + 10), fill=BLOOD)
@@ -186,11 +187,11 @@ def _versus_side(img: Image.Image, draw: ImageDraw.ImageDraw, flight: dict,
     if flight.get("glyph"):
         _seal(img, flight["glyph"], (px + pw - 10, py + ph - 10))
     name, f = _fit(draw, flight["design_name"], "display", 34, 20, pw)
-    draw.text((px, 468), name, font=f, fill=PAPER)
+    draw.text((px, 446), name, font=f, fill=PAPER)
     dist, f = _fit(draw, format_distance(flight["distance_m"]), "rock", 58, 34, pw)
-    draw.text((px - 2, 508), dist, font=f, fill=BLOOD if winner else PAPER)
+    draw.text((px - 2, 484), dist, font=f, fill=BLOOD if winner else PAPER)
     pilot, f = _fit(draw, f"パイロット {flight['pilot_name']}", "display", 20, 14, pw)
-    draw.text((px, 574), pilot, font=f, fill=STEEL)
+    draw.text((px, 548), pilot, font=f, fill=STEEL)
 
 
 def render_versus_card(flight: dict, opponent: dict,
@@ -209,24 +210,23 @@ def render_versus_card(flight: dict, opponent: dict,
 
     # 中央: VS と、2 機の採点を重ねたレーダー
     draw.text((W / 2, 104), "VS", font=_font("rock", 96), fill=PAPER, anchor="ma")
-    _draw_radar(img, (W // 2, 322), 92,
+    _draw_radar(img, (W // 2, 312), 92,
                 flight["evaluation"]["scores"], opponent["evaluation"]["scores"])
     draw = ImageDraw.Draw(img)
     for i, (f_, color) in enumerate(((flight, BLOOD), (opponent, RIVAL_BLUE))):
-        y = 428 + i * 24
+        y = 418 + i * 24
         draw.rectangle((W / 2 - 110, y + 3, W / 2 - 96, y + 17), fill=color)
         name, fnt = _fit(draw, f_["design_name"], "display", 18, 12, 196)
         draw.text((W / 2 - 88, y), name, font=fnt, fill=PAPER)
 
-    # 判定
+    # 判定は、両側の記録表示と重ならないよう、最下段に 1 行で出す
     if diff == 0:
-        verdict, sub = "引き分け", "まったく同距離"
+        verdict = "引き分け ・ まったく同距離"
     else:
         winner = flight if diff > 0 else opponent
-        verdict, sub = f"{winner['design_name']} の勝利", f"{format_distance(abs(diff))} 差"
-    text, f = _fit(draw, verdict, "display", 32, 18, 560)
-    draw.text((W / 2, 500), text, font=f, fill=PAPER, anchor="ma")
-    draw.text((W / 2, 548), sub, font=_font("display", 24), fill=BLOOD, anchor="ma")
+        verdict = f"{winner['design_name']} の勝利 ・ {format_distance(abs(diff))} 差"
+    text, f = _fit(draw, verdict, "display", 30, 16, 1000)
+    draw.text((W / 2, 580), text, font=f, fill=PAPER, anchor="ma")
 
     draw.rectangle((0, H - 14, W, H), fill=BLOOD)
 
