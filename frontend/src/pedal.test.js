@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   AUTO_RATE, MAX_TAP_RATE, SAMPLE_AIRCRAFT, autoRateAt, createAircraft, createFlight,
-  effortOf, simulateFlight, staminaDelta, staminaFactor, stepFlight, tapRate,
+  effortOf, simulateFlight, simulateWithTaps, staminaDelta, staminaFactor, stepFlight, tapRate,
 } from './pedal.js'
 
 const aircraft = createAircraft(SAMPLE_AIRCRAFT.scores)
@@ -83,6 +83,55 @@ describe('飛行シミュレーション', () => {
     assert.equal(a.duration, b.duration)
   })
 
+  it('タップログから再現でき、同じログなら同じ距離になる', () => {
+    const taps = []
+    for (let t = 0.22; t <= 30; t += 0.22) taps.push(Math.round(t * 1e6) / 1e6)
+    const a = simulateWithTaps(aircraft, taps)
+    const b = simulateWithTaps(aircraft, taps)
+    assert.equal(a.distance, b.distance)
+    assert.ok(a.distance > glide.distance)
+  })
+})
+
+describe('サーバー (Python) との一致', () => {
+  // backend/app/pedal.py の simulate_taps で計算した距離 (tests/test_pedal.py と共有)。
+  // 固定のタップスケジュールで両者の距離が 1e-6 m 以内で一致すること
+  const range = (from, to, step) => {
+    const out = []
+    for (let t = from; t <= to; t += step) out.push(Math.round(t * 1e6) / 1e6)
+    return out
+  }
+  const schedules = {
+    none: [],
+    steady: range(0.22, 90, 0.22),
+    burst: [...range(0.125, 10, 0.125), ...range(20.2, 40, 0.2)],
+    sparse: range(0.5, 120, 0.5),
+  }
+  const scoreSets = {
+    sample: SAMPLE_AIRCRAFT.scores,
+    weak: { wing_area: 3, aspect_ratio: 4, structure: 3, weight_balance: 4, stability: 3, propulsion: 2 },
+    strong: { wing_area: 10, aspect_ratio: 10, structure: 9, weight_balance: 10, stability: 9, propulsion: 10 },
+    glider: { wing_area: 9, aspect_ratio: 9, structure: 8, weight_balance: 8, stability: 9, propulsion: 0 },
+  }
+  const expected = {
+    'sample/none': 165.3166835108364,
+    'sample/steady': 675.8912920329112,
+    'sample/burst': 373.2537069535943,
+    'sample/sparse': 245.82700192808522,
+    'weak/steady': 54.46176020283075,
+    'strong/steady': 1078.825108923307,
+    'glider/burst': 297.4062528080547,
+  }
+  for (const [key, distance] of Object.entries(expected)) {
+    it(`${key} の距離が Python 版と一致する`, () => {
+      const [sn, tn] = key.split('/')
+      const r = simulateWithTaps(createAircraft(scoreSets[sn]), schedules[tn])
+      assert.ok(Math.abs(r.distance - distance) < 1e-6, `${r.distance} != ${distance}`)
+    })
+  }
+})
+
+describe('飛行シミュレーション (ステップ)', () => {
   it('stepFlight で 1 ステップずつ進められ、着水で終わる', () => {
     const s = createFlight(aircraft)
     stepFlight(s, 0.5, 0)

@@ -175,3 +175,11 @@ export function simulateFlight(aircraft, rateAt, { dt = 1 / 60, maxTime = 300 } 
   }
   return { distance: s.x, duration: s.t, maxAltitude, samples }
 }
+
+/**
+ * タップログ (シミュレーション時刻の列) から飛行を再現する。
+ * サーバー (backend/app/pedal.py の simulate_taps) と同じ計算で、記録の検証に使う。
+ */
+export function simulateWithTaps(aircraft, taps) {
+  return simulateFlight(aircraft, (t) => tapRate(taps, t))
+}
