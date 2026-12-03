@@ -46,9 +46,21 @@ export function createFlightJob(pilotName, imageFile, glyph = '', parentId = nul
   return request('/api/flight-jobs', { method: 'POST', body: form })
 }
 
-// { job_id, status: 'judging' | 'done' | 'error', flight, error }。無い job_id は status 404 の Error
+// { job_id, status: 'judging' | 'ready' | 'done' | 'error', flight, error, pending }。
+// ready は審査完了・飛行待ち (pending に飛行画面用の機体情報が入る)。無い job_id は status 404 の Error
 export function getFlightJob(jobId) {
   return request(`/api/flight-jobs/${encodeURIComponent(jobId)}`)
+}
+
+// 審査済みのジョブを飛ばして記録する。
+// payload: { mode: 'auto' } か { mode: 'pedal', taps: [秒...], distance: クライアントの距離 }。
+// pedal の距離はサーバーがタップログから再計算して確定する (主張距離は記録に使われない)
+export function completeFlightJob(jobId, payload) {
+  return request(`/api/flight-jobs/${encodeURIComponent(jobId)}/complete`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
 }
 
 // ジョブ完了後に、結果画面で同じ記録を再取得しないよう cache に入れる
@@ -60,7 +72,7 @@ export async function getFlight(id) {
   return cache.get(String(id)) ?? request(`/api/flights/${id}`)
 }
 
-// filters: { period: 'all' | 'season' | 'week' | 'month', type: 'glider' | 'human_powered_prop', pilot, glyph: true }
+// filters: { period: 'all' | 'season' | 'week' | 'month', type: 'glider' | 'human_powered_prop', mode: 'pedal' | 'auto', pilot, glyph: true }
 export function getRanking(limit = 50, filters = {}) {
   const params = new URLSearchParams({ limit })
   for (const [k, v] of Object.entries(filters)) if (v && v !== 'all') params.set(k, v)

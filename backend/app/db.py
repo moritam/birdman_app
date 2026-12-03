@@ -55,6 +55,7 @@ MIGRATIONS = [
     ("glyph", "ALTER TABLE flights ADD COLUMN glyph TEXT"),  # 「文字から設計」の文字 (それ以外は NULL)
     ("image_phash", "ALTER TABLE flights ADD COLUMN image_phash TEXT"),  # dHash の 16 進文字列 (近重複の検知用)
     ("parent_id", "ALTER TABLE flights ADD COLUMN parent_id INTEGER"),  # 改良元の記録 (系譜)。新規の機体は NULL
+    ("mode", "ALTER TABLE flights ADD COLUMN mode TEXT NOT NULL DEFAULT 'auto'"),  # 飛ばし方: 'pedal' (自分で漕ぐ) | 'auto' (おまかせ)。既存の記録は 'auto'
 ]
 INDEXES = """
 CREATE INDEX IF NOT EXISTS idx_flights_image_key ON flights (image_key);
@@ -100,12 +101,12 @@ class FlightStore:
     def insert(self, *, pilot_name: str, evaluation: dict, distance_m: float,
                failure: str, wind_ms: float, path: list[dict], image_file: str,
                image_key: str | None = None, glyph: str | None = None, image_phash: str | None = None,
-               parent_id: int | None = None) -> int:
+               parent_id: int | None = None, mode: str = "auto") -> int:
         with self._conn() as conn:
             cur = conn.execute(
                 """INSERT INTO flights (pilot_name, design_name, aircraft_type, distance_m,
-                   failure, wind_ms, evaluation_json, path_json, image_file, created_at, image_key, glyph, image_phash, parent_id)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   failure, wind_ms, evaluation_json, path_json, image_file, created_at, image_key, glyph, image_phash, parent_id, mode)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     pilot_name,
                     evaluation.get("design_name", "")[:30] or "名無し号",
@@ -121,6 +122,7 @@ class FlightStore:
                     glyph,
                     image_phash,
                     parent_id,
+                    mode,
                 ),
             )
             return int(cur.lastrowid)
@@ -357,8 +359,8 @@ class FlightStore:
         return seasons
 
     def ranking(self, limit: int, *, since: str | None = None, until: str | None = None, aircraft_type: str | None = None,
-                pilot: str | None = None, glyph_only: bool = False) -> list[dict]:
-        """距離の順位表。since (ISO 形式の日時) 以降・until より前・機体の種類・「文字から設計」で絞った中で順位を付ける。
+                pilot: str | None = None, glyph_only: bool = False, mode: str | None = None) -> list[dict]:
+        """距離の順位表。since (ISO 形式の日時) 以降・until より前・機体の種類・「文字から設計」・飛ばし方で絞った中で順位を付ける。
 
         pilot を指定すると、その順位のまま、そのパイロットの記録だけを返す。
         """
@@ -374,6 +376,9 @@ class FlightStore:
             params.append(aircraft_type)
         if glyph_only:
             where.append("glyph IS NOT NULL")
+        if mode:
+            where.append("mode = ?")
+            params.append(mode)
         sql = f"""SELECT * FROM (
                       SELECT *, RANK() OVER (ORDER BY distance_m DESC) AS rank
                       FROM flights {"WHERE " + " AND ".join(where) if where else ""}
@@ -398,6 +403,7 @@ class FlightStore:
             "created_at": row["created_at"],
             "glyph": row["glyph"],
             "parent_id": row["parent_id"],
+            "mode": row["mode"],
         }
         if detail:
             data["wind_ms"] = row["wind_ms"]

@@ -27,6 +27,14 @@ describe('審査ジョブのポーリング', () => {
     assert.deepEqual(seen, ['judging', 'judging', 'done'])
   })
 
+  it('ready (審査完了・飛行待ち) でも止まる', async () => {
+    const ready = { status: 'ready', flight: null, error: null, pending: { evaluation: { scores: {} } } }
+    const { fetchJob, calls } = fakeFetch({ status: 'judging' }, ready)
+    const last = await pollJob(fetchJob, { sleep: async () => {} })
+    assert.equal(last, ready)
+    assert.equal(calls(), 2)
+  })
+
   it('error でも止まる', async () => {
     const failed = { status: 'error', flight: null, error: '審査を断られました。' }
     const { fetchJob, calls } = fakeFetch({ status: 'judging' }, failed)

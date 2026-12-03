@@ -1,9 +1,11 @@
 <script setup>
-// 投稿された設計図を機体にして、プラットフォームから湖へ飛ぶ様子を Canvas で描く。
-// 位置や実況の台本の計算は src/flight.js にある。
+// スコアで姿が変わる「プロペラ付きの飛行機」イラストを、プラットフォームから湖へ飛ばす Canvas。
+// 設計図の画像そのものは飛ばさない (設計図は結果画面で別に見せる)。
+// 位置や実況の台本の計算は src/flight.js、機体の描画は src/aircraftArt.js にある。
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatDistance } from '../api.js'
+import { aircraftShape, drawAircraft } from '../aircraftArt.js'
 import {
   BREAKUP_AT, RUNUP_SEC, SPLASH_SEC, commentary, currentLine, debris, flightDuration, positionAt, prefersReducedMotion, progress, samplePath, timeScale,
 } from '../flight.js'
@@ -14,9 +16,9 @@ const props = defineProps({
   failure: { type: String, default: 'none' },
   aircraftType: { type: String, default: 'glider' },
   windMs: { type: Number, default: 0 },
-  imageUrl: { type: String, required: true },
+  scores: { type: Object, default: () => ({}) }, // 審査スコア (イラストの姿に使う)
   glyph: { type: String, default: '' }, // 「文字から設計」の文字。飛んだ跡に雲文字として残す
-  // 並べて飛ばす別の記録 (ゴースト): { path, distance, failure, imageUrl, label }
+  // 並べて飛ばす別の記録 (ゴースト): { path, distance, failure, scores, label }
   ghost: { type: Object, default: null },
   seed: { type: Number, default: 1 }, // 空中分解の破片の散り方
 })
@@ -37,8 +39,10 @@ const script = commentary({ distance: props.distance, failure: props.failure, ai
 const lineIndex = ref(-1)
 const caption = computed(() => script[lineIndex.value] ?? null)
 
-let ctx, W, H, raf, startTime, sprite, ghostSprite
+let ctx, W, H, raf, startTime
 let scale = 1 // アニメーションの時間の倍率 (動きを減らす設定では大きくして一瞬で終える)
+const shape = aircraftShape(props.scores)
+const ghostShape = props.ghost ? aircraftShape(props.ghost.scores ?? {}) : null
 let lastElapsed = 0
 let splash = []
 // 雲文字: 機体が一定の間隔 (画面上の px) 進むたびに、その位置に文字を残す
@@ -138,41 +142,27 @@ function render(elapsed) {
     angle = Math.max(-1.3, Math.min(1.3, angle))
   }
 
-  // 機体 (投稿した設計図の画像)
+  // 機体 (スコアで姿が変わるプロペラ機のイラスト)
   const px = sx(pos.x), py = sy(pos.y)
-  if (t < 1 && sprite?.complete && sprite.naturalWidth) {
+  if (t < 1) {
     // 水面の影
     ctx.fillStyle = 'rgba(0,0,0,0.45)'
     ctx.beginPath()
     ctx.ellipse(px, waterY + 3, Math.max(4, size * 0.4 * (1 - pos.y / 30)), 3, 0, 0, Math.PI * 2)
     ctx.fill()
 
-    const ratio = sprite.naturalHeight / sprite.naturalWidth
-    const w = size, h = Math.min(size * ratio, size * 0.9)
     const broken = props.failure === 'breakup' && f >= BREAKUP_AT
+      ? (f - BREAKUP_AT) / (1 - BREAKUP_AT) : 0
     ctx.save()
-    ctx.translate(px, py - h * 0.3)
+    ctx.translate(px, py)
     ctx.rotate(angle)
     if (props.failure === 'spiral') ctx.scale(Math.cos(elapsed * 6) * 0.6 + 0.4 * Math.sign(Math.cos(elapsed * 6) || 1), 1)
-    ctx.fillStyle = 'rgba(237,230,214,0.95)'
-    if (broken) {
-      // 空中分解: 左右に割れて離れていく
-      const k = (f - BREAKUP_AT) / (1 - BREAKUP_AT)
-      const gap = k * 50
-      for (const side of [-1, 1]) {
-        ctx.save()
-        ctx.translate(side * gap, gap * 0.3)
-        ctx.rotate(side * k * 2.5)
-        const sxImg = side < 0 ? 0 : sprite.naturalWidth / 2
-        ctx.fillRect(side < 0 ? -w / 2 : 0, -h / 2, w / 2, h)
-        ctx.drawImage(sprite, sxImg, 0, sprite.naturalWidth / 2, sprite.naturalHeight, side < 0 ? -w / 2 : 0, -h / 2, w / 2, h)
-        ctx.restore()
-      }
-    } else {
-      roundRect(-w / 2 - 3, -h / 2 - 3, w + 6, h + 6, 6)
-      ctx.fill()
-      ctx.drawImage(sprite, -w / 2, -h / 2, w, h)
-    }
+    drawAircraft(ctx, {
+      size, shape,
+      propAngle: elapsed * 30 * shape.prop,
+      spin: shape.prop,
+      broken,
+    })
     ctx.restore()
   }
   if (props.failure === 'breakup') drawDebris(elapsed, f, pos, sx, sy, waterY)
@@ -348,11 +338,17 @@ function drawGhost(elapsed, waterY, sx, sy, size) {
   const x = sx(gp.x), y = sy(gp.y)
   const margin = size / 2
   if (x > -margin && x < W + margin) {
-    if (gp.t < 1 && ghostSprite?.complete && ghostSprite.naturalWidth) {
-      const ratio = ghostSprite.naturalHeight / ghostSprite.naturalWidth
-      const w = size * 0.9, h = Math.min(w * ratio, w * 0.9)
-      ctx.globalAlpha = 0.4
-      ctx.drawImage(ghostSprite, x - w / 2, y - h * 0.3 - h / 2, w, h)
+    if (gp.t < 1) {
+      ctx.save()
+      ctx.globalAlpha = 0.45
+      ctx.translate(x, y)
+      drawAircraft(ctx, {
+        size: size * 0.9, shape: ghostShape,
+        propAngle: elapsed * 30 * ghostShape.prop,
+        spin: ghostShape.prop,
+        broken: g.failure === 'breakup' && gp.t >= BREAKUP_AT ? (gp.t - BREAKUP_AT) / (1 - BREAKUP_AT) : 0,
+      })
+      ctx.restore()
       ctx.globalAlpha = 1
     }
     tag(x, Math.min(y + size * 0.45, waterY - 14), `${g.label} ${formatDistance(gp.x)}`, 'center')
@@ -376,16 +372,6 @@ function tag(x, y, text, align) {
   ctx.textBaseline = 'alphabetic'
 }
 
-function roundRect(x, y, w, h, r) {
-  ctx.beginPath()
-  ctx.moveTo(x + r, y)
-  ctx.arcTo(x + w, y, x + w, y + h, r)
-  ctx.arcTo(x + w, y + h, x, y + h, r)
-  ctx.arcTo(x, y + h, x, y, r)
-  ctx.arcTo(x, y, x + w, y, r)
-  ctx.closePath()
-}
-
 function finish() {
   if (done.value) return
   done.value = true
@@ -401,20 +387,10 @@ function skip() {
   startTime = performance.now() - ((TOTAL_SEC - 0.6) * 1000) / scale
 }
 
-function loadImage(src) {
-  const img = new Image()
-  img.src = src
-  // 読み込みが終わったら、止まっている場面でも描き直す
-  img.onload = () => { if (done.value) render(lastElapsed) }
-  return img
-}
-
 onMounted(() => {
   ctx = canvas.value.getContext('2d')
   resize()
   window.addEventListener('resize', resize)
-  sprite = loadImage(props.imageUrl)
-  if (props.ghost) ghostSprite = loadImage(props.ghost.imageUrl)
   // 動きを減らす設定なら、全体が 1 秒未満で終わるよう時間を早送りする
   scale = timeScale(prefersReducedMotion())
   raf = requestAnimationFrame(frame)

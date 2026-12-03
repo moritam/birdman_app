@@ -6,6 +6,7 @@ import { formatDistance, getFlight, getRanking } from '../api.js'
 import { versusText } from '../flight.js'
 import NotFoundView from './NotFoundView.vue'
 import FlightCanvas from '../components/FlightCanvas.vue'
+import ModeBadge from '../components/ModeBadge.vue'
 import ScoreRadar from '../components/ScoreRadar.vue'
 import ShareButtons from '../components/ShareButtons.vue'
 
@@ -25,7 +26,7 @@ const namedRival = ref(false)
 const withGhost = ref(false)
 const ghost = computed(() => (withGhost.value && rival.value
   ? { path: rival.value.path, distance: rival.value.distance_m, failure: rival.value.failure,
-      imageUrl: rival.value.image_url, label: namedRival.value ? rival.value.design_name : t('flight.rankPlace', { rank: rival.value.rank }) }
+      scores: rival.value.evaluation?.scores ?? {}, label: namedRival.value ? rival.value.design_name : t('flight.rankPlace', { rank: rival.value.rank }) }
   : null))
 // 対決の勝敗 (ゴースト表示中だけ意味がある)
 const versus = computed(() => (rival.value
@@ -127,7 +128,7 @@ function replay() {
       :distance="flight.distance_m"
       :failure="flight.failure"
       :wind-ms="flight.wind_ms"
-      :image-url="flight.image_url"
+      :scores="ev.scores ?? {}"
       :glyph="flight.glyph ?? ''"
       :aircraft-type="flight.aircraft_type"
       :seed="flight.id"
@@ -184,6 +185,7 @@ function replay() {
           </p>
           <p class="mt-2 text-lg font-bold">{{ rankMessage }}<span class="whitespace-nowrap text-sm font-normal text-ink/60">{{ t('flight.outOf', { total: flight.total }) }}</span></p>
           <div class="mt-3 flex flex-wrap justify-center gap-2 text-xs">
+            <ModeBadge :mode="flight.mode ?? 'auto'" class="px-3 py-1" />
             <span v-if="flight.glyph" class="border border-blood bg-blood px-3 py-1 font-bold text-paper">{{ t('common.fromGlyph', { glyph: flight.glyph }) }}</span>
             <span class="border border-ink px-3 py-1">{{ t(`type.${flight.aircraft_type}`) }}</span>
             <span class="border border-ink px-3 py-1" :class="flight.failure === 'none' ? 'bg-ink text-paper' : 'bg-blood text-paper'">
