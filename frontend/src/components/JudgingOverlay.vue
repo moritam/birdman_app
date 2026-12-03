@@ -1,4 +1,10 @@
 <!-- 審査中のオーバーレイ (Claude の審査は数十秒かかることがある) -->
+<script setup>
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'global' })
+</script>
+
 <template>
   <div class="fixed inset-0 z-10 flex items-center justify-center bg-ink/85 p-4" role="status">
     <div class="w-full max-w-sm flyer p-6 text-center">
@@ -7,8 +13,8 @@
         <span v-for="i in 5" :key="i" class="h-8 w-2 origin-bottom bg-ink motion-safe:animate-[meter_0.9s_ease-in-out_infinite]"
               :style="{ animationDelay: `${i * 0.12}s` }"></span>
       </div>
-      <p class="mt-4 font-display">審査員が設計図をチェック中…</p>
-      <p class="mt-1 text-sm text-ink/60">翼の形、重心、構造を見ています。30 秒ほどかかることがあります。</p>
+      <p class="mt-4 font-display">{{ t('judging.title') }}</p>
+      <p class="mt-1 text-sm text-ink/60">{{ t('judging.note') }}</p>
       <slot />
     </div>
   </div>

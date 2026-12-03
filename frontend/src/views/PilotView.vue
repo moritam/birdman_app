@@ -1,9 +1,11 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { FAILURE_LABELS, formatDistance, getPilot } from '../api.js'
+import { useI18n } from 'vue-i18n'
+import { formatDistance, getPilot } from '../api.js'
 import { flattenLineages, trendPoints } from '../pilot.js'
 
+const { t } = useI18n({ useScope: 'global' })
 const props = defineProps({ name: { type: String, required: true } })
 
 const pilot = ref(null)
@@ -15,7 +17,7 @@ watch(() => props.name, async (name) => {
   try {
     pilot.value = await getPilot(name)
   } catch (e) {
-    error.value = e.status === 404 ? 'このパイロットの記録は見つかりませんでした。' : e.message
+    error.value = e.status === 404 ? t('pilot.notFound') : e.message
   }
 }, { immediate: true })
 
@@ -33,16 +35,9 @@ const newestFirst = computed(() => (pilot.value ? [...pilot.value.history].rever
 
 // 改良の系譜 (v1 → v2 → ...) を表示用の行にしたもの。系譜が無ければ空
 const lineageRows = computed(() => flattenLineages(pilot.value?.lineages ?? []))
-const SCORE_LABELS = {
-  wing_area: '翼面積',
-  aspect_ratio: 'アスペクト比',
-  structure: '構造',
-  weight_balance: '重心',
-  stability: '安定性',
-  propulsion: '推進力',
-}
-const scoreLine = (row) => Object.entries(SCORE_LABELS)
-  .map(([key, label]) => `${label} ${row.scores?.[key] ?? 0}`).join(' / ')
+const SCORE_KEYS = ['wing_area', 'aspect_ratio', 'structure', 'weight_balance', 'stability', 'propulsion']
+const scoreLine = (row) => SCORE_KEYS
+  .map((key) => `${t(`score.${key}`)} ${row.scores?.[key] ?? 0}`).join(' / ')
 const parentDelta = (row) => {
   const d = row.distance_m - row.parent_distance_m
   return `${d >= 0 ? '+' : '-'}${formatDistance(Math.abs(d))}`
@@ -62,7 +57,7 @@ function versusTarget(f) {
 
 <template>
   <p v-if="error" class="flyer p-8 text-center text-blood">{{ error }}</p>
-  <p v-else-if="!pilot" class="p-8 text-center text-steel">読み込み中…</p>
+  <p v-else-if="!pilot" class="p-8 text-center text-steel">{{ t('common.loading') }}</p>
 
   <template v-else>
     <p class="kicker text-xs text-blood">Pilot</p>
@@ -71,23 +66,23 @@ function versusTarget(f) {
     <section class="space-y-5">
       <div class="flyer grid gap-4 p-5 text-center sm:grid-cols-3">
         <div>
-          <p class="text-xs font-semibold text-ink/60">飛行回数</p>
+          <p class="text-xs font-semibold text-ink/60">{{ t('pilot.flights') }}</p>
           <p class="font-rock text-4xl tabular-nums">{{ pilot.total_flights }}</p>
         </div>
         <div>
-          <p class="text-xs font-semibold text-ink/60">自己ベスト</p>
+          <p class="text-xs font-semibold text-ink/60">{{ t('pilot.best') }}</p>
           <p class="font-rock text-4xl tabular-nums text-blood">{{ formatDistance(pilot.best_distance) }}</p>
-          <RouterLink :to="`/flights/${pilot.best_flight_id}`" class="text-xs font-bold text-blood underline">その記録を見る</RouterLink>
+          <RouterLink :to="`/flights/${pilot.best_flight_id}`" class="text-xs font-bold text-blood underline">{{ t('pilot.viewBest') }}</RouterLink>
         </div>
         <div class="text-sm">
-          <p><span class="text-xs font-semibold text-ink/60">初飛行</span> {{ day(pilot.first_at) }}</p>
-          <p><span class="text-xs font-semibold text-ink/60">最終飛行</span> {{ day(pilot.last_at) }}</p>
+          <p><span class="text-xs font-semibold text-ink/60">{{ t('pilot.firstFlight') }}</span> {{ day(pilot.first_at) }}</p>
+          <p><span class="text-xs font-semibold text-ink/60">{{ t('pilot.lastFlight') }}</span> {{ day(pilot.last_at) }}</p>
         </div>
       </div>
 
       <div class="flyer p-5">
-        <h2 class="mb-3 font-bold">📈 距離の推移</h2>
-        <svg :viewBox="`0 0 ${W} ${H}`" class="w-full" role="img" aria-label="飛行距離の推移">
+        <h2 class="mb-3 font-bold">{{ t('pilot.trend') }}</h2>
+        <svg :viewBox="`0 0 ${W} ${H}`" class="w-full" role="img" :aria-label="t('pilot.trendAria')">
           <line :x1="PAD" :y1="H - PAD" :x2="W - PAD" :y2="H - PAD" stroke="currentColor" stroke-opacity="0.3" />
           <polyline :points="points" fill="none" stroke="#c8102e" stroke-width="2" />
           <circle v-for="d in dots" :key="d.f.id" :cx="d.x" :cy="d.y" r="4" fill="#c8102e">
@@ -95,12 +90,12 @@ function versusTarget(f) {
           </circle>
         </svg>
         <p v-if="pilot.common_failure" class="mt-3 text-sm font-bold">
-          よくある失敗: {{ FAILURE_LABELS[pilot.common_failure] }}（{{ pilot.failure_counts[pilot.common_failure] }}回）
+          {{ t('pilot.commonFailure', { label: t(`failure.${pilot.common_failure}`), count: pilot.failure_counts[pilot.common_failure] }) }}
         </p>
       </div>
 
       <div v-if="lineageRows.length" class="flyer p-5">
-        <h2 class="mb-3 font-bold">🧬 機体の系譜</h2>
+        <h2 class="mb-3 font-bold">{{ t('pilot.lineages') }}</h2>
         <ul>
           <li v-for="row in lineageRows" :key="row.id"
               class="flex flex-wrap items-baseline gap-x-3 py-2 text-sm"
@@ -111,7 +106,7 @@ function versusTarget(f) {
             <span class="font-mono tabular-nums">{{ formatDistance(row.distance_m) }}</span>
             <span v-if="row.parent_distance_m != null" class="text-xs tabular-nums"
                   :class="row.distance_m - row.parent_distance_m > 0 ? 'text-emerald-700' : row.distance_m - row.parent_distance_m < 0 ? 'text-rose-700' : 'text-ink/50'">
-              前作比 {{ parentDelta(row) }}
+              {{ t('pilot.vsParent', { delta: parentDelta(row) }) }}
             </span>
             <span class="w-full text-xs text-ink/60">{{ scoreLine(row) }}</span>
           </li>
@@ -119,7 +114,7 @@ function versusTarget(f) {
       </div>
 
       <div class="flyer p-5">
-        <h2 class="mb-3 font-bold">🗂 履歴</h2>
+        <h2 class="mb-3 font-bold">{{ t('pilot.history') }}</h2>
         <ul class="divide-y divide-ink/20">
           <li v-for="f in newestFirst" :key="f.id" class="flex items-stretch">
             <RouterLink :to="`/flights/${f.id}`" class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 py-2 text-sm hover:bg-paper-dim">
@@ -127,15 +122,15 @@ function versusTarget(f) {
               <span class="min-w-0 flex-1 truncate font-bold">{{ f.design_name }}</span>
               <span class="font-mono tabular-nums">{{ formatDistance(f.distance_m) }}</span>
               <span class="border border-ink px-2 text-xs" :class="f.failure === 'none' ? 'bg-ink text-paper' : 'bg-blood text-paper'">
-                {{ FAILURE_LABELS[f.failure] }}
+                {{ t(`failure.${f.failure}`) }}
               </span>
             </RouterLink>
             <RouterLink
               v-if="versusTarget(f)"
               :to="{ name: 'flight', params: { id: versusTarget(f).id }, query: { rival: versusTarget(f).rival } }"
               class="flex shrink-0 items-center px-1.5 text-base hover:bg-paper-dim"
-              :title="`${f.design_name} と対決する`"
-              :aria-label="`${f.design_name} と対決する`"
+              :title="t('table.challenge', { name: f.design_name })"
+              :aria-label="t('table.challenge', { name: f.design_name })"
             >⚔️</RouterLink>
           </li>
         </ul>

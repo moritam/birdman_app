@@ -168,12 +168,17 @@ class FlightStore:
             "models": [{"model": r["model"], "judge_calls": r["n"]} for r in models],
         }
 
-    def find_evaluation(self, image_key: str) -> dict | None:
-        """同じ画像 (と同じ審査基準) の過去の審査結果。無ければ None。"""
+    def find_evaluation(self, image_key: str, locale: str = "ja") -> dict | None:
+        """同じ画像 (と同じ審査基準・同じ言語) の過去の審査結果。無ければ None。
+
+        言語は審査結果の JSON に locale として保存されている。locale が無い古い記録は日本語として扱う。
+        """
         with self._conn() as conn:
             row = conn.execute(
-                "SELECT evaluation_json FROM flights WHERE image_key = ? ORDER BY id DESC LIMIT 1",
-                (image_key,),
+                """SELECT evaluation_json FROM flights WHERE image_key = ?
+                   AND COALESCE(json_extract(evaluation_json, '$.locale'), 'ja') = ?
+                   ORDER BY id DESC LIMIT 1""",
+                (image_key, locale),
             ).fetchone()
         return json.loads(row["evaluation_json"]) if row else None
 

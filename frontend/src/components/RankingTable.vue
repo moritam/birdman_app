@@ -1,6 +1,9 @@
 <script setup>
 import { RouterLink } from 'vue-router'
-import { formatDistance, FAILURE_LABELS } from '../api.js'
+import { useI18n } from 'vue-i18n'
+import { formatDistance } from '../api.js'
+
+const { t } = useI18n({ useScope: 'global' })
 
 const props = defineProps({
   flights: { type: Array, required: true },
@@ -23,7 +26,7 @@ function versusTarget(f) {
 
 <template>
   <p v-if="flights.length === 0" class="py-8 text-center text-ink/60">
-    {{ emptyMessage ?? 'まだ記録がありません。最初のフライトに挑戦しましょう！' }}
+    {{ emptyMessage ?? t('table.emptyDefault') }}
   </p>
   <ol v-else class="divide-y divide-ink/15">
     <li v-for="f in flights" :key="f.id" class="flex items-stretch" :class="{ 'bg-amber-50': f.id === highlightId }">
@@ -36,11 +39,11 @@ function versusTarget(f) {
         <span class="min-w-0 flex-1">
           <span class="flex items-center gap-1.5">
             <span v-if="f.glyph" class="flex h-5 w-5 shrink-0 -rotate-6 items-center justify-center bg-blood text-xs font-bold leading-none text-paper"
-                  :title="`「${f.glyph}」から設計`" :aria-label="`「${f.glyph}」から設計`">{{ f.glyph }}</span>
+                  :title="t('common.fromGlyph', { glyph: f.glyph })" :aria-label="t('common.fromGlyph', { glyph: f.glyph })">{{ f.glyph }}</span>
             <span class="truncate font-semibold">{{ f.design_name }}</span>
           </span>
           <span class="block truncate text-xs text-ink/60">
-            {{ f.pilot_name }} ・ {{ FAILURE_LABELS[f.failure] }}
+            {{ f.pilot_name }} ・ {{ t(`failure.${f.failure}`) }}
           </span>
         </span>
         <span class="shrink-0 font-rock text-lg tracking-wide text-blood tabular-nums">
@@ -51,8 +54,8 @@ function versusTarget(f) {
         v-if="versusTarget(f)"
         :to="{ name: 'flight', params: { id: versusTarget(f).id }, query: { rival: versusTarget(f).rival } }"
         class="flex shrink-0 items-center px-1.5 text-base hover:bg-paper sm:px-2"
-        :title="`${f.design_name} と対決する`"
-        :aria-label="`${f.design_name} と対決する`"
+        :title="t('table.challenge', { name: f.design_name })"
+        :aria-label="t('table.challenge', { name: f.design_name })"
       >⚔️</RouterLink>
     </li>
   </ol>

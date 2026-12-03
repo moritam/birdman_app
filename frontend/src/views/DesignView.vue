@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { createFlightJob, getFlight } from '../api.js'
 import { PARAMS, SPAR_MATERIALS, defaultDesign, normalizeDesign } from '../design.js'
 import { svgToCanvas, svgToPngFile } from '../svgToPng.js'
@@ -9,6 +10,7 @@ import BlueprintDrawing from '../components/BlueprintDrawing.vue'
 import JudgingOverlay from '../components/JudgingOverlay.vue'
 import SketchPad from '../components/SketchPad.vue'
 
+const { t, locale } = useI18n({ useScope: 'global' })
 const router = useRouter()
 const route = useRoute()
 const DESIGN_KEY = 'birdman.design'
@@ -21,11 +23,9 @@ const pilotName = ref(readText(NAME_KEY))
 const drawing = ref(null)
 const sketch = ref(null)
 const sketchEmpty = ref(true)
-const MODES = [
-  { value: 'glyph', label: '🔤 文字から設計', short: '🔤 文字から' },
-  { value: 'params', label: '🎚️ スライダーで設計', short: '🎚️ スライダー' },
-  { value: 'sketch', label: '✍️ 手描きで設計', short: '✍️ 手描き' },
-]
+const MODES = [{ value: 'glyph' }, { value: 'params' }, { value: 'sketch' }]
+// design.js のグループ名 (日本語) → 文言カタログのキー
+const GROUP_KEYS = { '主翼': 'mainWing', '尾翼': 'tail', '重心・重量': 'cgWeight', '推進': 'propulsion' }
 const savedMode = readText(MODE_KEY)
 const mode = ref(MODES.some((m) => m.value === savedMode) ? savedMode : 'params') // 'glyph' | 'params' | 'sketch'
 const submitting = ref(false)
@@ -78,15 +78,15 @@ function designFromChar(text) {
   const char = firstGrapheme(text)
   glyphError.value = ''
   if (!char) {
-    glyphError.value = '文字を 1 文字入力してください。'
+    glyphError.value = t('design.glyphErrEmpty')
     return
   }
   const features = measureGlyph(char)
   if (!features) {
-    glyphError.value = `「${char}」は形が読み取れませんでした。別の文字でお試しください。`
+    glyphError.value = t('design.glyphErrUnreadable', { char })
     return
   }
-  const { design: next, reasons } = designFromGlyph(char, features)
+  const { design: next, reasons } = designFromGlyph(char, features, locale.value)
   if (!glyphChar.value) previousDesign.value = { ...design.value } // 文字から作る前の設計に戻せるようにする
   design.value = next
   glyphInput.value = char
@@ -151,18 +151,18 @@ async function submit() {
 <template>
   <div class="mb-4">
     <p class="kicker text-xs text-blood">Garage Works</p>
-    <h1 class="page-title mt-1 text-3xl">機体を設計する</h1>
+    <h1 class="page-title mt-1 text-3xl">{{ t('design.title') }}</h1>
     <p class="mt-2 text-sm text-paper/70">
-      好きな文字 1 文字から機体を発想するか、スライダーで数値を決めるか、手描きで自由に描いて設計図を作ります。できた設計図を審査員の Claude が採点し、飛行距離が決まります。
+      {{ t('design.intro') }}
     </p>
   </div>
 
-  <div class="mb-4 grid grid-cols-3 flyer p-1 sm:inline-flex" role="tablist" aria-label="設計のしかた">
+  <div class="mb-4 grid grid-cols-3 flyer p-1 sm:inline-flex" role="tablist" :aria-label="t('design.modeLabel')">
     <button v-for="m in MODES" :key="m.value" type="button" role="tab" :aria-selected="mode === m.value"
             class="whitespace-nowrap rounded-lg px-1 py-2.5 text-[13px] font-bold transition sm:px-4 sm:py-2 sm:text-sm"
             :class="mode === m.value ? 'bg-ink text-paper' : 'text-ink/60 hover:bg-paper-dim'"
-            :aria-label="m.label" @click="mode = m.value">
-      <span class="sm:hidden">{{ m.short }}</span><span class="max-sm:hidden">{{ m.label }}</span>
+            :aria-label="t(`design.mode.${m.value}`)" @click="mode = m.value">
+      <span class="sm:hidden">{{ t(`design.mode.${m.value}Short`) }}</span><span class="max-sm:hidden">{{ t(`design.mode.${m.value}`) }}</span>
     </button>
   </div>
 
@@ -172,19 +172,19 @@ async function submit() {
       <div class="flex h-28 w-28 shrink-0 items-center justify-center self-center border-2 border-ink bg-ink text-7xl leading-none text-paper"
            aria-hidden="true">{{ glyphChar || '？' }}</div>
       <div class="flex-1">
-        <label for="glyph" class="block text-sm font-semibold">好きな文字を 1 文字</label>
+        <label for="glyph" class="block text-sm font-semibold">{{ t('design.glyphLabel') }}</label>
         <div class="mt-1 flex gap-2">
-          <input id="glyph" v-model="glyphInput" maxlength="8" autocomplete="off" placeholder="例: 風"
+          <input id="glyph" v-model="glyphInput" maxlength="8" autocomplete="off" :placeholder="t('design.glyphPlaceholder')"
                  class="w-24 border-2 border-ink bg-paper px-3 py-2 text-center text-2xl focus:border-blood focus:outline-none" />
-          <button type="submit" class="btn-blood px-4 py-2 text-sm">この文字で設計する</button>
+          <button type="submit" class="btn-blood px-4 py-2 text-sm">{{ t('design.glyphSubmit') }}</button>
         </div>
         <div class="mt-2 flex flex-wrap gap-1.5">
           <button v-for="c in GLYPH_EXAMPLES" :key="c" type="button"
                   class="h-10 w-10 border border-ink text-lg hover:bg-ink hover:text-paper sm:h-8 sm:w-8 sm:text-base"
-                  :aria-label="`「${c}」で設計する`" @click="designFromChar(c)">{{ c }}</button>
+                  :aria-label="t('design.glyphExampleAria', { char: c })" @click="designFromChar(c)">{{ c }}</button>
         </div>
         <p class="mt-2 text-xs text-ink/60">
-          字の形を測って機体にします。横に広い字は翼が長く、「口」のように囲まれた形があればプロペラ機に。同じ字なら、いつも同じ機体になります。
+          {{ t('design.glyphNote') }}
         </p>
         <p v-if="glyphError" class="mt-1 text-sm text-blood" role="alert">{{ glyphError }}</p>
       </div>
@@ -199,10 +199,10 @@ async function submit() {
       </ul>
       <div class="mt-3 flex flex-wrap gap-2 text-sm">
         <button type="button" class="border-2 border-ink px-3 py-1.5 font-bold hover:bg-ink hover:text-paper" @click="mode = 'params'">
-          🎚️ スライダーで微調整する
+          {{ t('design.tuneSliders') }}
         </button>
         <button v-if="previousDesign" type="button" class="px-3 py-1.5 text-ink/70 hover:bg-paper-dim" @click="undoGlyph">
-          文字から作る前の設計に戻す
+          {{ t('design.undoGlyph') }}
         </button>
       </div>
     </div>
@@ -217,63 +217,62 @@ async function submit() {
   <form class="mt-5 space-y-5" @submit.prevent="submit">
     <div v-show="mode === 'params'" class="grid gap-5 sm:grid-cols-2">
       <fieldset class="flyer p-5">
-        <legend class="sr-only">機体の基本</legend>
-        <h2 class="mb-3 font-bold">機体</h2>
-        <label class="block text-sm font-semibold" for="design-name">機体名</label>
-        <input id="design-name" v-model="design.name" maxlength="15" placeholder="例: ビワ・ウインド"
+        <legend class="sr-only">{{ t('design.basicsLegend') }}</legend>
+        <h2 class="mb-3 font-bold">{{ t('design.aircraft') }}</h2>
+        <label class="block text-sm font-semibold" for="design-name">{{ t('design.nameLabel') }}</label>
+        <input id="design-name" v-model="design.name" maxlength="15" :placeholder="t('design.namePlaceholder')"
                class="mt-1 w-full border-2 border-ink bg-paper px-3 py-2 focus:border-blood focus:outline-none focus:ring-2 focus:ring-paper-dim" />
         <label class="mt-4 flex cursor-pointer items-center gap-2 py-1 text-sm">
           <input v-model="design.hasProp" type="checkbox" class="h-5 w-5 shrink-0 accent-blood" />
-          <span><span class="font-semibold">プロペラを付ける</span>（人力プロペラ機。ペダルで漕いで巡航できる）</span>
+          <span><span class="font-semibold">{{ t('design.hasProp') }}</span>{{ t('design.hasPropNote') }}</span>
         </label>
-        <p class="mt-4 text-sm font-semibold">主桁の材料</p>
+        <p class="mt-4 text-sm font-semibold">{{ t('design.sparLabel') }}</p>
         <div class="mt-1 space-y-1">
           <label v-for="(label, key) in SPAR_MATERIALS" :key="key" class="flex cursor-pointer items-center gap-2 py-1.5 text-sm">
             <input v-model="design.spar" type="radio" name="spar" :value="key" class="h-5 w-5 accent-blood" />
-            {{ label }}
+            {{ t(`spar.${key}`) }}
           </label>
         </div>
       </fieldset>
 
       <fieldset v-for="(params, group) in groups" :key="group" class="flyer p-5">
-        <legend class="sr-only">{{ group }}</legend>
-        <h2 class="mb-3 font-bold">{{ group }}</h2>
+        <legend class="sr-only">{{ t(`groups.${GROUP_KEYS[group]}`) }}</legend>
+        <h2 class="mb-3 font-bold">{{ t(`groups.${GROUP_KEYS[group]}`) }}</h2>
         <div v-for="p in params" :key="p.key" class="mb-4 last:mb-0">
           <div class="flex items-baseline justify-between gap-2">
-            <label :for="`p-${p.key}`" class="text-sm font-semibold">{{ p.label }}</label>
+            <label :for="`p-${p.key}`" class="text-sm font-semibold">{{ t(`params.${p.key}.label`) }}</label>
             <span class="font-mono text-sm tabular-nums text-ink">{{ display(p) }}</span>
           </div>
           <input :id="`p-${p.key}`" v-model.number="design[p.key]" type="range" :min="p.min" :max="p.max" :step="p.step"
                  class="slider mt-1 w-full accent-blood" :aria-describedby="`h-${p.key}`" />
-          <p :id="`h-${p.key}`" class="text-xs text-ink/60">{{ p.hint }}</p>
+          <p :id="`h-${p.key}`" class="text-xs text-ink/60">{{ t(`params.${p.key}.hint`) }}</p>
         </div>
       </fieldset>
     </div>
 
     <p v-if="parentFlight" class="flyer p-4 text-sm">
-      🧬 <RouterLink :to="`/flights/${parentFlight.id}`" class="font-bold text-blood underline">{{ parentFlight.design_name }}</RouterLink>
-      （{{ parentFlight.pilot_name }}）の改良版を設計しています。
-      <span v-if="submitParentId">このまま投稿すると、系譜に「改良版」として残ります。</span>
-      <span v-else>パイロット名を改良元と同じにすると、系譜に残ります。</span>
+      🧬 <RouterLink :to="`/flights/${parentFlight.id}`" class="font-bold text-blood underline">{{ parentFlight.design_name }}</RouterLink>{{ t('design.parentSuffix', { pilot: parentFlight.pilot_name }) }}
+      <span v-if="submitParentId">{{ t('design.parentKept') }}</span>
+      <span v-else>{{ t('design.parentNeedName') }}</span>
     </p>
 
     <div class="flex flex-col gap-3 flyer p-5 sm:flex-row sm:items-end">
       <div class="flex-1">
-        <label class="mb-1 block text-sm font-semibold" for="pilot">パイロット名</label>
-        <input id="pilot" v-model="pilotName" maxlength="20" placeholder="例: 琵琶湖の風"
+        <label class="mb-1 block text-sm font-semibold" for="pilot">{{ t('home.pilotName') }}</label>
+        <input id="pilot" v-model="pilotName" maxlength="20" :placeholder="t('home.pilotPlaceholder')"
                class="w-full border-2 border-ink bg-paper px-3 py-2 focus:border-blood focus:outline-none focus:ring-2 focus:ring-paper-dim" />
         <p v-if="fieldErrors.pilot_name" class="mt-1 text-sm text-blood">{{ fieldErrors.pilot_name }}</p>
       </div>
       <button v-if="mode === 'params'" type="button" class="rounded-sm px-4 py-3 text-sm font-bold text-ink/60 hover:bg-paper-dim" @click="reset">
-        初期値に戻す
+        {{ t('design.reset') }}
       </button>
       <button type="submit" :disabled="!canSubmit"
               class="btn-blood px-6 py-3 text-lg  disabled:cursor-not-allowed disabled:opacity-40">
-        {{ submitting ? '審査中…' : 'この設計でテイクオフ！' }}
+        {{ submitting ? t('common.judging') : t('design.takeoff') }}
       </button>
     </div>
     <p v-if="mode === 'sketch' && sketchEmpty" class="text-center text-sm text-steel">
-      キャンバスに機体を描くと、テイクオフできるようになります。
+      {{ t('design.sketchHint') }}
     </p>
     <p v-if="error" class="text-center text-sm text-blood" role="alert">{{ error }}</p>
   </form>

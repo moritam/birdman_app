@@ -1,6 +1,6 @@
 """鳥人間コンテスト風アプリの API サーバー。
 
-POST   /api/flights          設計図を投稿して飛行 (審査 → 距離計算 → 記録)。parent_id で改良元の記録を指定できる
+POST   /api/flights          設計図を投稿して飛行 (審査 → 距離計算 → 記録)。parent_id で改良元の記録を、locale で審査コメントの言語 (ja|en) を指定できる
 POST   /api/flight-jobs      非同期の投稿 (すぐ job_id を返し、裏で審査する)
 GET    /api/flight-jobs/{job_id}  審査の状態 (judging|done|error) と結果の取得 (ポーリング用)
 GET    /api/flights          ランキング (距離の降順。period=week|month|season・type・pilot・glyph で絞り込める)
@@ -81,6 +81,14 @@ class CachedStaticFiles(StaticFiles):
 
 def judge_day() -> str:
     return datetime.now(JST).date().isoformat()
+
+
+# 審査コメントの言語。対応していない値や未指定は日本語にする (後方互換)
+LOCALES = ("ja", "en")
+
+
+def normalize_locale(value: str | None) -> str:
+    return value if value in LOCALES else "ja"
 
 
 class SubmissionError(Exception):
@@ -216,13 +224,14 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
         return pilot_name, glyph, clean
 
     def process_submission(pilot_name: str, glyph: str, clean: CleanImage, judge: Judge,
-                           parent_id: int | None = None) -> dict:
+                           parent_id: int | None = None, locale: str = "ja") -> dict:
         """審査 → 飛行 → 画像保存 → 記録。時間のかかる同期処理なので、スレッドプールで呼ぶこと。
         失敗は SubmissionError (detail は HTTP 応答の detail と同じ形)。"""
         judge_version = getattr(judge, "version", JUDGE_VERSION)
         key = image_key(clean, judge_version)
-        # 同じ画像は同じ審査結果・同じ飛行にする (運だけを狙った連投を防ぎ、API 料金も節約する)
-        evaluation = store.find_evaluation(key)
+        # 同じ画像は同じ審査結果・同じ飛行にする (運だけを狙った連投を防ぎ、API 料金も節約する)。
+        # 審査コメントの言語が違う場合は別の審査として扱う
+        evaluation = store.find_evaluation(key, locale)
         if evaluation is not None:
             store.record_event("cache_hit", judge_version)
         else:
@@ -234,9 +243,11 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
                     "error": "本日の審査の受付は終了しました。日本時間の 0 時に再開します。"})
             try:
                 # Claude の審査は数十秒かかる
-                evaluation = judge.evaluate(clean.data, clean.media_type)
+                evaluation = judge.evaluate(clean.data, clean.media_type, locale)
             except JudgeError as e:
                 raise SubmissionError(502, {"error": str(e)}) from e
+            # 言語を審査結果に残す (言語別の使い回しの判定と、記録の表示に使う)
+            evaluation = {**evaluation, "locale": locale}
             store.record_event("judge", judge_version)
 
         if evaluation.get("is_appropriate") is False:
@@ -278,22 +289,24 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
         pilot_name: str = Form(""),
         glyph: str = Form(""),
         parent_id: int | None = Form(None),
+        locale: str = Form("ja"),
         image: UploadFile | None = File(None),
         judge: Judge = Depends(get_judge),
     ):
         pilot_name, glyph, clean = await validate_submission(request, pilot_name, glyph, image, parent_id)
         try:
             # 審査は同期処理なので別スレッドで実行し、その間も他のリクエストに応答できるようにする
-            return await run_in_threadpool(process_submission, pilot_name, glyph, clean, judge, parent_id)
+            return await run_in_threadpool(process_submission, pilot_name, glyph, clean, judge, parent_id,
+                                           normalize_locale(locale))
         except SubmissionError as e:
             raise HTTPException(status_code=e.status_code, detail=e.detail) from e
 
     def run_job(job_id: str, pilot_name: str, glyph: str, clean: CleanImage, judge: Judge,
-                parent_id: int | None = None) -> None:
+                parent_id: int | None = None, locale: str = "ja") -> None:
         """裏で審査して jobs を更新する (通常の def なので FastAPI がスレッドプールで実行する)。"""
         job = jobs[job_id]
         try:
-            job["flight"] = process_submission(pilot_name, glyph, clean, judge, parent_id)
+            job["flight"] = process_submission(pilot_name, glyph, clean, judge, parent_id, locale)
             job["status"] = "done"
         except SubmissionError as e:
             # 利用者向けの文言を取り出す (JudgeError は detail.error、不適切画像は detail.errors.image)
@@ -311,6 +324,7 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
         pilot_name: str = Form(""),
         glyph: str = Form(""),
         parent_id: int | None = Form(None),
+        locale: str = Form("ja"),
         image: UploadFile | None = File(None),
         judge: Judge = Depends(get_judge),
     ):
@@ -322,7 +336,8 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
         # 増え続けないよう、上限を超えたら古いものから消す (dict は挿入順)
         while len(jobs) > MAX_JOBS:
             del jobs[next(iter(jobs))]
-        background_tasks.add_task(run_job, job_id, pilot_name, glyph, clean, judge, parent_id)
+        background_tasks.add_task(run_job, job_id, pilot_name, glyph, clean, judge, parent_id,
+                                  normalize_locale(locale))
         return {"job_id": job_id, "status": "judging"}
 
     @app.get("/api/flight-jobs/{job_id}")

@@ -1,10 +1,12 @@
 <script setup>
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { createFlightJob, getRanking } from '../api.js'
 import RankingTable from '../components/RankingTable.vue'
 import JudgingOverlay from '../components/JudgingOverlay.vue'
 
+const { t } = useI18n({ useScope: 'global' })
 const router = useRouter()
 const NAME_KEY = 'birdman.pilotName'
 
@@ -27,11 +29,11 @@ function setFile(f) {
   if (!f) return
   fieldErrors.value = { ...fieldErrors.value, image: undefined }
   if (!f.type.startsWith('image/')) {
-    fieldErrors.value = { ...fieldErrors.value, image: '画像ファイルを選んでください。' }
+    fieldErrors.value = { ...fieldErrors.value, image: t('home.errImageFile') }
     return
   }
   if (f.size > 15 * 1024 * 1024) {
-    fieldErrors.value = { ...fieldErrors.value, image: '画像は 15MB 以下にしてください。' }
+    fieldErrors.value = { ...fieldErrors.value, image: t('home.errImageSize') }
     return
   }
   if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
@@ -73,20 +75,20 @@ onBeforeUnmount(() => { if (previewUrl.value) URL.revokeObjectURL(previewUrl.val
           class="kicker pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 select-none text-[22vw] leading-none text-blood/25 sm:text-[160px]">Birdmen</span>
     <div class="relative">
       <p class="kicker text-xs text-blood">Lake Biwa · 10m Platform</p>
-      <h1 class="mt-3 font-display text-3xl leading-tight sm:text-5xl">あなたの機体は、<br class="sm:hidden" />どこまで飛ぶ？</h1>
+      <h1 class="mt-3 font-display text-3xl leading-tight sm:text-5xl" v-html="t('home.heroTitle')"></h1>
       <p class="mx-auto mt-4 max-w-xl text-sm text-paper/75">
-        琵琶湖・高さ 10m のプラットフォームから。機体の設計図（手描きスケッチでも OK）を投稿すると、審査員の Claude が翼や構造を採点し、推定飛行距離を計算します。
+        {{ t('home.heroText') }}
       </p>
       <RouterLink to="/design"
                   class="mt-5 inline-block border-2 border-paper px-4 py-2 text-sm font-bold hover:bg-paper hover:text-ink">
-        設計図がない？ この場で設計する →
+        {{ t('home.noDesign') }}
       </RouterLink>
     </div>
   </section>
 
   <form class="mt-6 grid gap-5 flyer p-5 sm:grid-cols-2" @submit.prevent="submit">
     <div>
-      <label class="mb-1 block text-sm font-semibold" for="image">設計図</label>
+      <label class="mb-1 block text-sm font-semibold" for="image">{{ t('home.designLabel') }}</label>
       <label
         for="image"
         class="flex aspect-[4/3] cursor-pointer items-center justify-center overflow-hidden rounded-sm border-2 border-dashed text-center transition"
@@ -95,12 +97,12 @@ onBeforeUnmount(() => { if (previewUrl.value) URL.revokeObjectURL(previewUrl.val
         @dragleave="dragging = false"
         @drop.prevent="onDrop"
       >
-        <img v-if="previewUrl" :src="previewUrl" alt="選んだ設計図" class="h-full w-full bg-paper object-contain" />
+        <img v-if="previewUrl" :src="previewUrl" :alt="t('home.imageAlt')" class="h-full w-full bg-paper object-contain" />
         <span v-else class="px-4 text-sm text-ink/60">
           <span class="block text-4xl" aria-hidden="true">📐</span>
-          <span class="pointer-coarse:hidden">クリックして画像を選ぶ<br />またはここにドラッグ&amp;ドロップ<br /></span>
-          <span class="hidden pointer-coarse:inline">タップして画像を選ぶ<br />(紙に描いて写真を撮っても OK)<br /></span>
-          <span class="text-xs">PNG / JPEG / GIF / WebP・15MB まで</span>
+          <span class="pointer-coarse:hidden">{{ t('home.dropClick') }}<br />{{ t('home.dropDrag') }}<br /></span>
+          <span class="hidden pointer-coarse:inline">{{ t('home.dropTap') }}<br />{{ t('home.dropNote') }}<br /></span>
+          <span class="text-xs">{{ t('home.formatNote') }}</span>
         </span>
       </label>
       <input id="image" type="file" accept="image/png,image/jpeg,image/gif,image/webp" class="sr-only"
@@ -109,21 +111,21 @@ onBeforeUnmount(() => { if (previewUrl.value) URL.revokeObjectURL(previewUrl.val
     </div>
 
     <div class="flex flex-col">
-      <label class="mb-1 block text-sm font-semibold" for="pilot">パイロット名</label>
-      <input id="pilot" v-model="pilotName" maxlength="20" placeholder="例: 琵琶湖の風"
+      <label class="mb-1 block text-sm font-semibold" for="pilot">{{ t('home.pilotName') }}</label>
+      <input id="pilot" v-model="pilotName" maxlength="20" :placeholder="t('home.pilotPlaceholder')"
              class="border-2 border-ink bg-paper px-3 py-2 focus:border-blood focus:outline-none focus:ring-2 focus:ring-paper-dim" />
       <p v-if="fieldErrors.pilot_name" class="mt-1 text-sm text-blood">{{ fieldErrors.pilot_name }}</p>
 
       <ul class="mt-4 space-y-1 text-xs text-ink/60">
-        <li>✈️ 翼が大きく細長いほど、よく滑空します</li>
-        <li>🔩 構造が弱いと空中分解することも</li>
-        <li>🚲 プロペラ付きの人力機なら km 単位の大記録も！</li>
-        <li>🌬️ 当日の風（追い風・向かい風）も記録に影響します</li>
+        <li>{{ t('home.tip1') }}</li>
+        <li>{{ t('home.tip2') }}</li>
+        <li>{{ t('home.tip3') }}</li>
+        <li>{{ t('home.tip4') }}</li>
       </ul>
 
       <button type="submit" :disabled="!canSubmit"
               class="mt-auto btn-blood px-4 py-3 text-lg  disabled:cursor-not-allowed disabled:opacity-40 max-sm:mt-6">
-        {{ submitting ? '審査中…' : 'テイクオフ！' }}
+        {{ submitting ? t('common.judging') : t('home.takeoff') }}
       </button>
       <p v-if="error" class="mt-2 text-sm text-blood" role="alert">{{ error }}</p>
     </div>
@@ -131,8 +133,8 @@ onBeforeUnmount(() => { if (previewUrl.value) URL.revokeObjectURL(previewUrl.val
 
   <section class="mt-6 flyer p-4">
     <div class="mb-2 flex items-baseline justify-between">
-      <h2 class="font-bold">🏆 トップ 5</h2>
-      <RouterLink to="/ranking" class="-my-2 px-2 py-2 text-sm text-blood hover:underline">すべて見る</RouterLink>
+      <h2 class="font-bold">{{ t('home.top5') }}</h2>
+      <RouterLink to="/ranking" class="-my-2 px-2 py-2 text-sm text-blood hover:underline">{{ t('home.viewAll') }}</RouterLink>
     </div>
     <RankingTable :flights="top" />
   </section>

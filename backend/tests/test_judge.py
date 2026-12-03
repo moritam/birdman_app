@@ -108,3 +108,26 @@ def test_judge_version_differs_by_model():
     opus = ClaudeJudge(StubClient(), model="opus").version
     haiku = ClaudeJudge(StubClient(), model="haiku").version
     assert opus != haiku and opus.startswith(JUDGE_VERSION)
+
+
+def test_fake_judge_speaks_english_when_locale_is_en():
+    ja = FakeJudge().evaluate(PNG, "image/png")
+    en = FakeJudge().evaluate(PNG, "image/png", "en")
+    assert "デモ審査" in ja["judge_comment"]
+    assert "demo" in en["judge_comment"].lower()
+    assert en["design_name"].startswith("Test Aircraft")
+    # 採点そのものは言語で変わらない
+    assert en["scores"] == ja["scores"] and en["aircraft_type"] == ja["aircraft_type"]
+
+
+def test_claude_judge_uses_english_prompt_and_schema_for_en():
+    evaluation = FakeJudge().evaluate(PNG, "image/png", "en")
+    client = StubClient(response(text=json.dumps(evaluation, ensure_ascii=False)))
+
+    assert ClaudeJudge(client).evaluate(PNG, "image/png", "en") == evaluation
+
+    call = client.calls[0]
+    assert "human-powered aircraft contest" in call["system"]
+    schema = call["output_config"]["format"]["schema"]
+    assert "English" in schema["properties"]["design_name"]["description"]
+    assert call["messages"][0]["content"][1]["text"] == "Please judge this aircraft design."

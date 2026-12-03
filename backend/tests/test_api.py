@@ -20,7 +20,7 @@ PNG = make_png()
 
 
 class FailingJudge:
-    def evaluate(self, image, media_type):
+    def evaluate(self, image, media_type, locale="ja"):
         raise JudgeError("この画像は審査を断られました。")
 
 
@@ -114,9 +114,9 @@ class CountingJudge(FakeJudge):
         self.calls = 0
         self.overrides = overrides
 
-    def evaluate(self, image, media_type):
+    def evaluate(self, image, media_type, locale="ja"):
         self.calls += 1
-        return super().evaluate(image, media_type) | self.overrides
+        return super().evaluate(image, media_type, locale) | self.overrides
 
 
 def test_same_image_reuses_evaluation_and_flies_the_same(tmp_path):
@@ -129,6 +129,33 @@ def test_same_image_reuses_evaluation_and_flies_the_same(tmp_path):
     assert a["evaluation"] == b["evaluation"]
     c = post(client, image=make_png((1, 2, 3))).json()
     assert judge.calls == 2 and c["evaluation"]["design_name"]
+
+
+def test_locale_en_gets_english_evaluation_and_its_own_cache(tmp_path):
+    judge = CountingJudge()
+    client = TestClient(create_app(data_dir=tmp_path, judge=judge, rate_limit=0))
+
+    def post_locale(locale):
+        data = {"pilot_name": "テスト太郎"} | ({"locale": locale} if locale is not None else {})
+        return client.post("/api/flights", data=data,
+                           files={"image": ("plane.png", PNG, "image/png")}).json()
+
+    ja = post_locale(None)  # 未指定は日本語 (後方互換)
+    assert ja["evaluation"]["locale"] == "ja"
+    assert "デモ審査" in ja["evaluation"]["judge_comment"]
+
+    en = post_locale("en")  # 同じ画像でも、言語が違えば審査し直す
+    assert judge.calls == 2
+    assert en["evaluation"]["locale"] == "en"
+    assert "demo" in en["evaluation"]["judge_comment"].lower()
+
+    again = post_locale("en")  # 同じ画像・同じ言語なら使い回す
+    assert judge.calls == 2
+    assert again["evaluation"] == en["evaluation"]
+
+    fallback = post_locale("fr")  # 対応していない言語は日本語として扱う
+    assert judge.calls == 2  # 日本語の審査結果が使い回される
+    assert fallback["evaluation"]["locale"] == "ja"
 
 
 def test_inappropriate_image_is_rejected_and_not_saved(tmp_path):
@@ -238,15 +265,15 @@ def test_share_card_404(client):
 
 
 class LongNameJudge(FakeJudge):
-    def evaluate(self, image, media_type):
-        return super().evaluate(image, media_type) | {"design_name": "とても長い機体名" * 4 + "🐦"}
+    def evaluate(self, image, media_type, locale="ja"):
+        return super().evaluate(image, media_type, locale) | {"design_name": "とても長い機体名" * 4 + "🐦"}
 
 
 class TypedJudge(FakeJudge):
     """画像の色で機体の種類と採点を決める (ランキングの絞り込みのテスト用)。"""
 
-    def evaluate(self, image, media_type):
-        ev = super().evaluate(image, media_type)
+    def evaluate(self, image, media_type, locale="ja"):
+        ev = super().evaluate(image, media_type, locale)
         return ev | {"aircraft_type": "glider", "scores": {k: 8 for k in ev["scores"]} | {"propulsion": 0},
                      "predicted_failure": "none"}
 

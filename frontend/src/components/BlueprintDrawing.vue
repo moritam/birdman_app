@@ -2,7 +2,10 @@
 // 設計パラメータから、青焼き風の三面図 (上面・側面・正面) と諸元表を描く。
 // PNG に書き出して審査に出すので、見た目はすべて SVG 内の属性で指定する (Tailwind は使わない)。
 import { computed, ref } from 'vue'
-import { SPAR_MATERIALS, PILOT_KG, specs } from '../design.js'
+import { useI18n } from 'vue-i18n'
+import { PILOT_KG, specs } from '../design.js'
+
+const { t } = useI18n({ useScope: 'global' })
 
 const props = defineProps({
   design: { type: Object, required: true },
@@ -141,32 +144,32 @@ const rows = computed(() => {
   const d = props.design
   const v = s.value
   const list = [
-    ['機体の種類', d.hasProp ? '人力プロペラ機' : '滑空機 (グライダー)'],
-    ['翼幅', `${f(d.span)} m`],
-    ['翼弦 (翼根 / 翼端)', `${f(d.rootChord, 2)} m / ${f(v.tipChord, 2)} m`],
-    ['翼面積', `${f(v.wingArea)} m²`],
-    ['アスペクト比', f(v.aspectRatio)],
-    ['平均空力翼弦 (MAC)', `${f(v.mac, 2)} m`],
-    ['上反角', `${f(d.dihedral)}°`],
-    ['水平尾翼 (幅 / 面積)', `${f(d.tailSpan)} m / ${f(v.tailArea, 2)} m²`],
-    ['テールアーム', `${f(d.tailArm)} m`],
-    ['水平尾翼容積比', f(v.tailVolume, 2)],
-    ['垂直尾翼の高さ', `${f(d.finHeight)} m`],
-    ['重心位置', `${d.cg}% MAC`],
-    ['主桁', SPAR_MATERIALS[d.spar]],
-    ['機体重量 / 総重量', `${d.emptyWeight} kg / ${v.totalKg} kg (操縦者 ${PILOT_KG} kg)`],
-    ['翼面荷重', `${f(v.wingLoading, 2)} kg/m²`],
+    [t('blueprint.rows.type'), d.hasProp ? t('blueprint.typeProp') : t('blueprint.typeGlider')],
+    [t('blueprint.rows.span'), `${f(d.span)} m`],
+    [t('blueprint.rows.chord'), `${f(d.rootChord, 2)} m / ${f(v.tipChord, 2)} m`],
+    [t('blueprint.rows.wingArea'), `${f(v.wingArea)} m²`],
+    [t('blueprint.rows.aspectRatio'), f(v.aspectRatio)],
+    [t('blueprint.rows.mac'), `${f(v.mac, 2)} m`],
+    [t('blueprint.rows.dihedral'), `${f(d.dihedral)}°`],
+    [t('blueprint.rows.tail'), `${f(d.tailSpan)} m / ${f(v.tailArea, 2)} m²`],
+    [t('blueprint.rows.tailArm'), `${f(d.tailArm)} m`],
+    [t('blueprint.rows.tailVolume'), f(v.tailVolume, 2)],
+    [t('blueprint.rows.finHeight'), `${f(d.finHeight)} m`],
+    [t('blueprint.rows.cg'), `${d.cg}% MAC`],
+    [t('blueprint.rows.spar'), t(`spar.${d.spar}`)],
+    [t('blueprint.rows.weight'), t('blueprint.weightValue', { empty: d.emptyWeight, total: v.totalKg, pilot: PILOT_KG })],
+    [t('blueprint.rows.wingLoading'), `${f(v.wingLoading, 2)} kg/m²`],
   ]
-  if (d.hasProp) list.push(['プロペラ直径', `${f(d.propDiameter)} m`])
+  if (d.hasProp) list.push([t('blueprint.rows.propDiameter'), `${f(d.propDiameter)} m`])
   return list
 })
 
-const title = computed(() => props.design.name.trim() || '名無し号')
+const title = computed(() => props.design.name.trim() || t('blueprint.unnamed'))
 </script>
 
 <template>
   <svg ref="svg" xmlns="http://www.w3.org/2000/svg" :viewBox="`0 0 ${W} ${H}`" :width="W" :height="H"
-       class="block h-auto w-full" role="img" :aria-label="`${title} の設計図`" :font-family="FONT">
+       class="block h-auto w-full" role="img" :aria-label="t('blueprint.aria', { name: title })" :font-family="FONT">
     <defs>
       <pattern id="bp-grid" width="30" height="30" patternUnits="userSpaceOnUse">
         <path d="M30 0 L0 0 0 30" fill="none" :stroke="C.grid" stroke-width="1" />
@@ -180,8 +183,8 @@ const title = computed(() => props.design.name.trim() || '名無し号')
     <rect x="16" y="16" :width="W - 32" :height="H - 32" fill="none" :stroke="C.line" stroke-width="2" />
 
     <!-- 表題 -->
-    <text x="40" y="58" :fill="C.line" font-size="30" font-weight="700">機体設計図「{{ title }}」</text>
-    <text :x="W - 40" y="56" :fill="C.sub" font-size="16" text-anchor="end">鳥人間グランプリ ・ 単位 m ・ 三面図</text>
+    <text x="40" y="58" :fill="C.line" font-size="30" font-weight="700">{{ t('blueprint.title', { name: title }) }}</text>
+    <text :x="W - 40" y="56" :fill="C.sub" font-size="16" text-anchor="end">{{ t('blueprint.header') }}</text>
     <line x1="16" y1="78" :x2="W - 16" y2="78" :stroke="C.line" stroke-width="1.5" />
     <g v-if="glyph" transform="rotate(-6 796 50)">
       <rect x="768" y="22" width="56" height="56" :fill="C.seal" :stroke="C.line" stroke-width="2" />
@@ -190,7 +193,7 @@ const title = computed(() => props.design.name.trim() || '名無し号')
 
     <!-- 上面図 -->
     <g :stroke="C.line" fill="none" stroke-linejoin="round">
-      <text x="40" y="104" :fill="C.sub" stroke="none" font-size="15">上面図</text>
+      <text x="40" y="104" :fill="C.sub" stroke="none" font-size="15">{{ t('blueprint.topView') }}</text>
       <line v-for="(r, i) in top.ribs" :key="i" :x1="r.x1" :y1="r.y1" :x2="r.x2" :y2="r.y2" :stroke="C.sub" stroke-width="0.8" />
       <polygon :points="top.wing" stroke-width="2.5" />
       <polyline :points="top.spar" :stroke="C.dim" stroke-width="2" stroke-dasharray="10 5" />
@@ -208,11 +211,11 @@ const title = computed(() => props.design.name.trim() || '名無し号')
     <!-- 上面図の寸法 -->
     <g :stroke="C.dim" :fill="C.dim" font-size="15">
       <line :x1="top.X(-top.half)" :x2="top.X(top.half)" y1="92" y2="92" stroke-width="1.2" marker-start="url(#bp-arrow)" marker-end="url(#bp-arrow)" />
-      <text x="600" y="98" text-anchor="middle" :stroke="C.bg" stroke-width="8" paint-order="stroke" font-size="17" font-weight="700">翼幅 {{ f(design.span) }} m</text>
+      <text x="600" y="98" text-anchor="middle" :stroke="C.bg" stroke-width="8" paint-order="stroke" font-size="17" font-weight="700">{{ t('blueprint.spanLabel', { v: f(design.span) }) }}</text>
       <line :x1="top.armX" :x2="top.armX" :y1="top.armY1" :y2="top.armY2" stroke-width="1.2" marker-start="url(#bp-arrow)" marker-end="url(#bp-arrow)" />
-      <text :x="top.armX + 8" :y="(top.armY1 + top.armY2) / 2 + 5" stroke="none">テールアーム {{ f(design.tailArm) }} m</text>
-      <text :x="590 - top.podW / 2" :y="top.rootLabelY + 5" stroke="none" font-size="13" text-anchor="end">翼根 {{ f(design.rootChord, 2) }} m</text>
-      <text :x="top.tipX - 8" :y="top.tipLabelY" stroke="none" text-anchor="end" font-size="13">翼端 {{ f(s.tipChord, 2) }} m</text>
+      <text :x="top.armX + 8" :y="(top.armY1 + top.armY2) / 2 + 5" stroke="none">{{ t('blueprint.tailArmLabel', { v: f(design.tailArm) }) }}</text>
+      <text :x="590 - top.podW / 2" :y="top.rootLabelY + 5" stroke="none" font-size="13" text-anchor="end">{{ t('blueprint.rootLabel', { v: f(design.rootChord, 2) }) }}</text>
+      <text :x="top.tipX - 8" :y="top.tipLabelY" stroke="none" text-anchor="end" font-size="13">{{ t('blueprint.tipLabel', { v: f(s.tipChord, 2) }) }}</text>
       <text :x="590 - top.podW / 2" :y="top.cgY - 12" :fill="C.cg" stroke="none" font-size="13" text-anchor="end">CG</text>
     </g>
     <!-- 縮尺バー -->
@@ -225,7 +228,7 @@ const title = computed(() => props.design.name.trim() || '名無し号')
 
     <!-- 側面図 -->
     <g :stroke="C.line" fill="none" stroke-linejoin="round">
-      <text x="40" y="518" :fill="C.sub" stroke="none" font-size="15">側面図 (左が機首)</text>
+      <text x="40" y="518" :fill="C.sub" stroke="none" font-size="15">{{ t('blueprint.sideView') }}</text>
       <line :x1="side.boomX1" :x2="side.boomX2" :y1="side.Y(0)" :y2="side.Y(0)" stroke-width="3" />
       <line :x1="side.pylonX" :x2="side.pylonX" :y1="side.Y(0.6)" :y2="side.wingY" stroke-width="2" />
       <ellipse :cx="side.podCx" :cy="side.podCy" :rx="side.podRx" :ry="side.podRy" stroke-width="2" :fill="C.bg" />
@@ -246,23 +249,23 @@ const title = computed(() => props.design.name.trim() || '名無し号')
         <line :x1="side.cgX" :y1="side.cgY - 7" :x2="side.cgX" :y2="side.cgY + 7" />
       </g>
       <text :x="side.cgX" :y="Math.max(side.Y(0), side.podCy + side.podRy) + 20" :fill="C.cg" stroke="none" font-size="13" text-anchor="middle">CG {{ design.cg }}% MAC</text>
-      <text :x="side.finLabelX" :y="side.finLabelY" :text-anchor="side.finLabelAnchor" :fill="C.dim" stroke="none" font-size="13">垂直尾翼 {{ f(design.finHeight) }} m</text>
+      <text :x="side.finLabelX" :y="side.finLabelY" :text-anchor="side.finLabelAnchor" :fill="C.dim" stroke="none" font-size="13">{{ t('blueprint.finLabel', { v: f(design.finHeight) }) }}</text>
     </g>
 
     <!-- 正面図 -->
     <g :stroke="C.line" fill="none">
-      <text x="40" y="772" :fill="C.sub" stroke="none" font-size="15">正面図</text>
+      <text x="40" y="772" :fill="C.sub" stroke="none" font-size="15">{{ t('blueprint.frontView') }}</text>
       <polyline :points="`${front.left.x},${front.left.y} ${front.cx},${front.cy} ${front.right.x},${front.right.y}`" stroke-width="4" stroke-linejoin="round" />
       <line :x1="front.cx" :x2="front.cx" :y1="front.cy" :y2="front.finTop" stroke-width="2" />
       <circle :cx="front.cx" :cy="front.cy + front.podR" :r="front.podR" stroke-width="2" :fill="C.bg" />
       <circle v-if="front.propHalf" :cx="front.cx" :cy="front.cy + front.podR" :r="front.propHalf" :stroke="C.sub" stroke-width="1" stroke-dasharray="4 4" />
-      <text :x="front.left.x - 10" :y="front.left.y + 5" :fill="C.dim" stroke="none" font-size="13" text-anchor="end">上反角 {{ f(design.dihedral) }}°</text>
+      <text :x="front.left.x - 10" :y="front.left.y + 5" :fill="C.dim" stroke="none" font-size="13" text-anchor="end">{{ t('blueprint.dihedralLabel', { v: f(design.dihedral) }) }}</text>
     </g>
 
     <!-- 諸元表 -->
     <g font-size="14">
       <rect x="770" y="504" width="400" :height="rows.length * 21 + 40" fill="none" :stroke="C.line" stroke-width="1.5" />
-      <text x="786" y="528" :fill="C.line" font-size="16" font-weight="700">諸元</text>
+      <text x="786" y="528" :fill="C.line" font-size="16" font-weight="700">{{ t('blueprint.specs') }}</text>
       <g v-for="(r, i) in rows" :key="r[0]">
         <text x="786" :y="552 + i * 21" :fill="C.sub">{{ r[0] }}</text>
         <text x="1158" :y="552 + i * 21" :fill="C.line" text-anchor="end">{{ r[1] }}</text>

@@ -40,33 +40,67 @@ export function positionAt(path, failure, distance, elapsed) {
 // 距離の節目 (この距離を越えたら実況する)
 const MILESTONES = [10, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 30000]
 
-// 失敗の実況と、それが起きる経路上の割合 (空中分解は physics.build_path と同じ 30% 地点)
+// 失敗の実況が起きる経路上の割合 (空中分解は physics.build_path と同じ 30% 地点)
 export const BREAKUP_AT = 0.3
-const FAILURE_LINES = {
-  stall: { f: 0.06, text: '機首が上がった…！ 失速か！？' },
-  spiral: { f: 0.08, text: '旋回が止まらない！ きりもみだ！' },
-  nosedive: { f: 0.05, text: '機首が下がる！ 急降下！' },
-  breakup: { f: BREAKUP_AT, text: 'あっ、翼が…！ 空中分解！' },
+const FAILURE_AT = { stall: 0.06, spiral: 0.08, nosedive: 0.05, breakup: BREAKUP_AT }
+
+// 実況と対決の文言 (言語ごと)。locale の既定は日本語
+const TEXTS = {
+  ja: {
+    takeoff: 'テイクオフ！',
+    cruise: 'ペダルが回る！ 低空で巡航に入った！',
+    milestone: (d) => `${d} 突破！`,
+    holdOn: '粘る、粘る…！',
+    splash: (d) => `着水！ 記録は ${d}`,
+    failures: {
+      stall: '機首が上がった…！ 失速か！？',
+      spiral: '旋回が止まらない！ きりもみだ！',
+      nosedive: '機首が下がる！ 急降下！',
+      breakup: 'あっ、翼が…！ 空中分解！',
+    },
+    versusDraw: 'まったく同距離！ 引き分け',
+    versusWin: (d) => `${d} 差で勝利！`,
+    versusLose: (d) => `${d} 差で敗北…`,
+  },
+  en: {
+    takeoff: 'Takeoff!',
+    cruise: 'The pedals are turning! Cruising low!',
+    milestone: (d) => `Past ${d}!`,
+    holdOn: 'Holding on…!',
+    splash: (d) => `Splashdown! Distance: ${d}`,
+    failures: {
+      stall: 'The nose is pitching up… a stall!?',
+      spiral: 'It keeps turning! A spin!',
+      nosedive: 'The nose drops! A nosedive!',
+      breakup: 'The wing…! It broke apart mid-air!',
+    },
+    versusDraw: 'Dead even! A draw',
+    versusWin: (d) => `Won by ${d}!`,
+    versusLose: (d) => `Lost by ${d}…`,
+  },
 }
+
+const textsFor = (locale) => TEXTS[locale] ?? TEXTS.ja
 
 /**
  * 実況テロップの台本。{ f: 経路上の割合 (0〜1) がこれを越えたら出す, text } を f の順に並べた配列。
  * 同じ記録なら必ず同じ台本になる。
  */
-export function commentary({ distance, failure, aircraftType }) {
+export function commentary({ distance, failure, aircraftType }, locale = 'ja') {
+  const texts = textsFor(locale)
   const at = (t) => progress(t, failure) // 時間の割合 → 経路上の割合
-  const lines = [{ f: 0, text: 'テイクオフ！' }]
-  if (FAILURE_LINES[failure]) lines.push({ ...FAILURE_LINES[failure] })
+  const lines = [{ f: 0, text: texts.takeoff }]
+  if (FAILURE_AT[failure]) lines.push({ f: FAILURE_AT[failure], text: texts.failures[failure] })
   if (aircraftType === 'human_powered_prop' && failure === 'none' && distance > 500) {
-    lines.push({ f: at(0.06), text: 'ペダルが回る！ 低空で巡航に入った！' })
+    lines.push({ f: at(0.06), text: texts.cruise })
   }
   // 着水の実況と重ならないよう、距離の 9 割までに越える節目だけ
   for (const m of MILESTONES) {
-    if (m < distance * 0.9) lines.push({ f: m / distance, text: `${formatDistance(m).replace('.00', '')} 突破！` })
+    if (m < distance * 0.9) lines.push({ f: m / distance, text: texts.milestone(formatDistance(m).replace('.00', '')) })
   }
-  if (failure === 'none' && distance >= 100) lines.push({ f: at(0.9), text: '粘る、粘る…！' })
+  if (failure === 'none' && distance >= 100) lines.push({ f: at(0.9), text: texts.holdOn })
   lines.sort((a, b) => a.f - b.f)
-  lines.push({ f: 1, text: `着水！ 記録は ${formatDistance(distance)}`, final: true })
+  lines.push({ f: 1, text: texts.splash(formatDistance(distance)), final: true })
   return lines
 }
 
@@ -105,8 +139,9 @@ export function versusResult(mine, theirs) {
 }
 
 /** 対決の勝敗を伝える文言。 */
-export function versusText(mine, theirs) {
+export function versusText(mine, theirs, locale = 'ja') {
+  const texts = textsFor(locale)
   const { outcome, diff } = versusResult(mine, theirs)
-  if (outcome === 'draw') return 'まったく同距離！ 引き分け'
-  return outcome === 'win' ? `${formatDistance(diff)} 差で勝利！` : `${formatDistance(diff)} 差で敗北…`
+  if (outcome === 'draw') return texts.versusDraw
+  return outcome === 'win' ? texts.versusWin(formatDistance(diff)) : texts.versusLose(formatDistance(diff))
 }
