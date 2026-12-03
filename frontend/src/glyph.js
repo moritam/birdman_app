@@ -128,8 +128,51 @@ export function featuresFromBitmap(ink, size = GLYPH_SIZE) {
   }
 }
 
+// 理由の文言 (言語ごと)。locale の既定は日本語
+const REASON_TEXTS = {
+  ja: {
+    wide: ['横に大きく広がる字', 'ほどよい横幅の字', '横幅の細い字'],
+    tall: ['縦に伸びる字', 'ほどよい高さの字', '背の低い字'],
+    taper: ['上下の幅がそろった字', '裾の広い字', '頭の大きい字'],
+    symmetry: ['左右対称に近い字', '左右非対称な字'],
+    centroid: ['重心が上にある字', '重心が下にある字', '重心が真ん中の字'],
+    strokes: ['画の多い字', '画の数がほどよい字', '画の少ない字'],
+    enclosed: '大きく囲まれた形がある字',
+    notEnclosed: '大きな囲みのない字',
+    sparNames: { cfrp: 'カーボン', aluminum: 'アルミ', wood: '木材' },
+    span: (v) => `翼幅 ${v}`,
+    chordAndFin: (c, h) => `翼弦 ${c}・垂直尾翼 ${h}`,
+    taperRatio: (v) => `テーパー比 ${v}`,
+    dihedral: (v) => `上反角 ${v}`,
+    cg: (v) => `重心位置 ${v}`,
+    weight: (v, spar) => `機体重量 ${v}・${spar}の主桁`,
+    withProp: (v) => `プロペラ付き (直径 ${v})`,
+    glider: 'プロペラなしのグライダー',
+  },
+  en: {
+    wide: ['A character spreading wide', 'A moderately wide character', 'A narrow character'],
+    tall: ['A tall character', 'A moderately tall character', 'A short character'],
+    taper: ['Even top and bottom widths', 'A wide-skirted character', 'A big-headed character'],
+    symmetry: ['A nearly symmetric character', 'An asymmetric character'],
+    centroid: ['A top-heavy character', 'A bottom-heavy character', 'A character balanced in the middle'],
+    strokes: ['A character with many strokes', 'A character with a moderate number of strokes', 'A character with few strokes'],
+    enclosed: 'A character with a large enclosed shape',
+    notEnclosed: 'A character with no large enclosure',
+    sparNames: { cfrp: 'Carbon', aluminum: 'Aluminum', wood: 'Wood' },
+    span: (v) => `Wingspan ${v}`,
+    chordAndFin: (c, h) => `Chord ${c} · Vertical tail ${h}`,
+    taperRatio: (v) => `Taper ratio ${v}`,
+    dihedral: (v) => `Dihedral ${v}`,
+    cg: (v) => `CG position ${v}`,
+    weight: (v, spar) => `Empty weight ${v} · ${spar} spar`,
+    withProp: (v) => `With propeller (diameter ${v})`,
+    glider: 'Glider with no propeller',
+  },
+}
+
 /** 形の特徴から設計と、その理由 (どの特徴がどの数値になったか) を作る。 */
-export function designFromGlyph(char, f) {
+export function designFromGlyph(char, f, locale = 'ja') {
+  const T = REASON_TEXTS[locale] ?? REASON_TEXTS.ja
   const lerp = (key, t) => {
     const p = PARAM[key]
     const v = p.min + (p.max - p.min) * clamp01(t)
@@ -140,42 +183,42 @@ export function designFromGlyph(char, f) {
   const reasons = []
 
   d.span = lerp('span', norm(f.spreadX, 0.14, 0.23))
-  reasons.push({ feature: f.spreadX > 0.205 ? '横に大きく広がる字' : f.spreadX > 0.17 ? 'ほどよい横幅の字' : '横幅の細い字',
-    result: `翼幅 ${fmt('span', d.span)}` })
+  reasons.push({ feature: f.spreadX > 0.205 ? T.wide[0] : f.spreadX > 0.17 ? T.wide[1] : T.wide[2],
+    result: T.span(fmt('span', d.span)) })
 
   d.rootChord = lerp('rootChord', norm(f.spreadY, 0.12, 0.23) * 0.8)
   d.finHeight = lerp('finHeight', norm(f.spreadY, 0.12, 0.23))
-  reasons.push({ feature: f.spreadY > 0.205 ? '縦に伸びる字' : f.spreadY > 0.17 ? 'ほどよい高さの字' : '背の低い字',
-    result: `翼弦 ${fmt('rootChord', d.rootChord)}・垂直尾翼 ${fmt('finHeight', d.finHeight)}` })
+  reasons.push({ feature: f.spreadY > 0.205 ? T.tall[0] : f.spreadY > 0.17 ? T.tall[1] : T.tall[2],
+    result: T.chordAndFin(fmt('rootChord', d.rootChord), fmt('finHeight', d.finHeight)) })
 
   d.taper = lerp('taper', norm(f.taper, 0.35, 1))
-  reasons.push({ feature: f.taper > 0.75 ? '上下の幅がそろった字' : f.bottomHeavy ? '裾の広い字' : '頭の大きい字',
-    result: `テーパー比 ${fmt('taper', d.taper)}` })
+  reasons.push({ feature: f.taper > 0.75 ? T.taper[0] : f.bottomHeavy ? T.taper[1] : T.taper[2],
+    result: T.taperRatio(fmt('taper', d.taper)) })
 
   d.dihedral = lerp('dihedral', 0.1 + (1 - f.symmetry) * 0.9)
-  reasons.push({ feature: f.symmetry > 0.7 ? '左右対称に近い字' : '左右非対称な字',
-    result: `上反角 ${fmt('dihedral', d.dihedral)}` })
+  reasons.push({ feature: f.symmetry > 0.7 ? T.symmetry[0] : T.symmetry[1],
+    result: T.dihedral(fmt('dihedral', d.dihedral)) })
 
   d.tailArm = lerp('tailArm', norm(f.height, 0.4, 0.8))
   d.tailSpan = lerp('tailSpan', norm(f.width, 0.5, 0.85))
 
   d.cg = lerp('cg', norm(f.centroidY, 0.44, 0.58))
-  reasons.push({ feature: f.centroidY < 0.48 ? '重心が上にある字' : f.centroidY > 0.52 ? '重心が下にある字' : '重心が真ん中の字',
-    result: `重心位置 ${fmt('cg', d.cg)}` })
+  reasons.push({ feature: f.centroidY < 0.48 ? T.centroid[0] : f.centroidY > 0.52 ? T.centroid[1] : T.centroid[2],
+    result: T.cg(fmt('cg', d.cg)) })
 
   const busy = norm(f.strokes, 1, 3)
   d.emptyWeight = lerp('emptyWeight', norm(f.density, 0.35, 0.85) * 0.6 + busy * 0.4)
   d.spar = f.density < 0.5 ? 'cfrp' : f.density < 0.7 ? 'aluminum' : 'wood'
-  reasons.push({ feature: busy > 0.5 ? '画の多い字' : busy > 0.2 ? '画の数がほどよい字' : '画の少ない字',
-    result: `機体重量 ${fmt('emptyWeight', d.emptyWeight)}・${{ cfrp: 'カーボン', aluminum: 'アルミ', wood: '木材' }[d.spar]}の主桁` })
+  reasons.push({ feature: busy > 0.5 ? T.strokes[0] : busy > 0.2 ? T.strokes[1] : T.strokes[2],
+    result: T.weight(fmt('emptyWeight', d.emptyWeight), T.sparNames[d.spar]) })
 
   // 画数の多い字にある小さな囲みは数えず、大きく囲まれた形 (口・日・の・O など) だけをプロペラにする
   d.hasProp = f.holeArea >= PROP_HOLE_AREA
   if (d.hasProp) {
     d.propDiameter = lerp('propDiameter', norm(Math.sqrt(f.holeArea), Math.sqrt(PROP_HOLE_AREA), 0.37))
-    reasons.push({ feature: '大きく囲まれた形がある字', result: `プロペラ付き (直径 ${fmt('propDiameter', d.propDiameter)})` })
+    reasons.push({ feature: T.enclosed, result: T.withProp(fmt('propDiameter', d.propDiameter)) })
   } else {
-    reasons.push({ feature: '大きな囲みのない字', result: 'プロペラなしのグライダー' })
+    reasons.push({ feature: T.notEnclosed, result: T.glider })
   }
 
   return { design: normalizeDesign(d), reasons }

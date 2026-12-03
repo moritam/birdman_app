@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import i18n from './i18n.js'
 import HomeView from './views/HomeView.vue'
 import FlightView from './views/FlightView.vue'
 import RankingView from './views/RankingView.vue'
@@ -25,6 +26,6 @@ const router = createRouter({
 
 // サーバーは記録ページのタイトルを記録に合わせて返す (SNS のプレビュー用) ので、
 // 画面を移ったときは既定のタイトルに戻す。記録ページは FlightView が付け直す
-router.afterEach(() => { document.title = '鳥人間グランプリ' })
+router.afterEach(() => { document.title = i18n.global.t('app.title') })
 
 export default router

@@ -2,12 +2,14 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { getFlightJob, primeFlightCache } from '../api.js'
 import { pollJob } from '../job.js'
 import JudgingOverlay from '../components/JudgingOverlay.vue'
 
 const props = defineProps({ jobId: { type: String, required: true } })
 const router = useRouter()
+const { t } = useI18n({ useScope: 'global' })
 
 const error = ref('')
 const elapsed = ref(0)
@@ -27,10 +29,10 @@ onMounted(async () => {
       primeFlightCache(job.flight)
       router.replace({ name: 'flight', params: { id: job.flight.id } })
     } else {
-      error.value = job.error || '審査に失敗しました。'
+      error.value = job.error || t('job.failed')
     }
   } catch (e) {
-    if (!stopped) error.value = e.status === 404 ? '審査の受付が見つかりませんでした。もう一度投稿してください。' : e.message
+    if (!stopped) error.value = e.status === 404 ? t('job.notFound') : e.message
   } finally {
     clearInterval(timer)
   }
@@ -47,11 +49,11 @@ onBeforeUnmount(() => {
     <p class="kicker text-xs text-blood">Judging Failed</p>
     <p class="mt-3 text-blood" role="alert">{{ error }}</p>
     <div class="mt-5 flex justify-center gap-3 text-sm">
-      <RouterLink to="/" class="btn-blood px-4 py-2">トップへ</RouterLink>
-      <RouterLink to="/design" class="border-2 border-ink px-4 py-2 font-bold hover:bg-ink hover:text-paper">設計ページへ</RouterLink>
+      <RouterLink to="/" class="btn-blood px-4 py-2">{{ t('job.toHome') }}</RouterLink>
+      <RouterLink to="/design" class="border-2 border-ink px-4 py-2 font-bold hover:bg-ink hover:text-paper">{{ t('job.toDesign') }}</RouterLink>
     </div>
   </section>
   <JudgingOverlay v-else>
-    <p class="mt-3 text-xs tabular-nums text-ink/60">経過 {{ elapsed }} 秒</p>
+    <p class="mt-3 text-xs tabular-nums text-ink/60">{{ t('job.elapsed', { sec: elapsed }) }}</p>
   </JudgingOverlay>
 </template>

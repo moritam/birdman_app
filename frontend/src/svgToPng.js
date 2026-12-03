@@ -1,4 +1,5 @@
 // 画面に描いた SVG を画像にする (設計図を審査に出す・手描きの下書きにするため)。
+import i18n from './i18n.js'
 
 // SVG を指定の幅の canvas に描く
 export async function svgToCanvas(svgEl, width = 1600) {
@@ -29,7 +30,7 @@ export function canvasToPngFile(canvas, filename) {
   return new Promise((resolve, reject) =>
     canvas.toBlob((b) => (b
       ? resolve(new File([b], filename, { type: 'image/png' }))
-      : reject(new Error('設計図を画像にできませんでした。'))), 'image/png'))
+      : reject(new Error(i18n.global.t('api.imageError')))), 'image/png'))
 }
 
 export async function svgToPngFile(svgEl, filename, width = 1600) {

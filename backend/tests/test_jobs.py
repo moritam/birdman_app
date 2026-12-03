@@ -50,8 +50,8 @@ def test_judge_error_becomes_job_error(tmp_path):
 
 def test_inappropriate_image_becomes_job_error(tmp_path):
     class Inappropriate(FakeJudge):
-        def evaluate(self, image, media_type):
-            return super().evaluate(image, media_type) | {"is_appropriate": False}
+        def evaluate(self, image, media_type, locale="ja"):
+            return super().evaluate(image, media_type, locale) | {"is_appropriate": False}
 
     client = TestClient(create_app(data_dir=tmp_path, judge=Inappropriate(), rate_limit=0))
     job = client.get(f"/api/flight-jobs/{post_job(client).json()['job_id']}").json()

@@ -1,4 +1,5 @@
 // FastAPI へのリクエスト。エラーは { message, errors } を持つ Error で投げる。
+import i18n, { currentLocale } from './i18n.js'
 
 const cache = new Map() // 投稿直後の結果を詳細画面で再取得しないため
 
@@ -7,12 +8,12 @@ async function request(url, options = {}) {
   try {
     res = await fetch(url, options)
   } catch {
-    throw Object.assign(new Error('サーバーに接続できませんでした。'), { errors: {} })
+    throw Object.assign(new Error(i18n.global.t('api.networkError')), { errors: {} })
   }
   const body = await res.json().catch(() => ({}))
   if (!res.ok) {
     const detail = body.detail ?? {}
-    const message = detail.error ?? (detail.errors ? '入力内容を確認してください。' : 'エラーが発生しました。')
+    const message = detail.error ?? (detail.errors ? i18n.global.t('api.checkInput') : i18n.global.t('api.genericError'))
     throw Object.assign(new Error(message), { status: res.status, errors: detail.errors ?? {} })
   }
   return body
@@ -20,11 +21,13 @@ async function request(url, options = {}) {
 
 // glyph: 「文字から設計」で作った機体ならその文字 (見た目の印に使うだけで、審査には関係しない)
 // parentId: 改良元の記録の id (系譜)。同じパイロットの記録だけ指定できる
+// locale: 審査コメントの言語 (今の表示言語を送る)
 export async function createFlight(pilotName, imageFile, glyph = '', parentId = null) {
   const form = new FormData()
   form.append('pilot_name', pilotName)
   if (glyph) form.append('glyph', glyph)
   if (parentId != null) form.append('parent_id', parentId)
+  form.append('locale', currentLocale())
   form.append('image', imageFile)
   const flight = await request('/api/flights', { method: 'POST', body: form })
   cache.set(String(flight.id), flight)
@@ -38,6 +41,7 @@ export function createFlightJob(pilotName, imageFile, glyph = '', parentId = nul
   form.append('pilot_name', pilotName)
   if (glyph) form.append('glyph', glyph)
   if (parentId != null) form.append('parent_id', parentId)
+  form.append('locale', currentLocale())
   form.append('image', imageFile)
   return request('/api/flight-jobs', { method: 'POST', body: form })
 }
@@ -78,19 +82,7 @@ export function getAdminStats(token, days = 30) {
   return request(`/api/admin/stats?days=${days}`, { headers: { Authorization: `Bearer ${token}` } })
 }
 
-export const FAILURE_LABELS = {
-  none: '安定飛行',
-  stall: '失速',
-  spiral: 'きりもみ',
-  nosedive: '急降下',
-  breakup: '空中分解',
-}
-
-export const TYPE_LABELS = {
-  glider: '滑空機',
-  human_powered_prop: '人力プロペラ機',
-  other: 'その他',
-}
+// 失敗の種類と機体の種類の表示名は、文言カタログの failure.* / type.* を使う (例: t(`failure.${f.failure}`))
 
 export function formatDistance(m) {
   if (m >= 1000) return `${(m / 1000).toFixed(2)} km`

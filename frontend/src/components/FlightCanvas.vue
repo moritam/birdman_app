@@ -2,6 +2,7 @@
 // 投稿された設計図を機体にして、プラットフォームから湖へ飛ぶ様子を Canvas で描く。
 // 位置や実況の台本の計算は src/flight.js にある。
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { formatDistance } from '../api.js'
 import {
   BREAKUP_AT, RUNUP_SEC, SPLASH_SEC, commentary, currentLine, debris, flightDuration, positionAt, prefersReducedMotion, progress, samplePath, timeScale,
@@ -20,6 +21,7 @@ const props = defineProps({
   seed: { type: Number, default: 1 }, // 空中分解の破片の散り方
 })
 const emit = defineEmits(['finished'])
+const { t, locale } = useI18n({ useScope: 'global' })
 
 const canvas = ref(null)
 const wrap = ref(null)
@@ -30,8 +32,8 @@ const done = ref(false)
 const flightSec = flightDuration(props.distance)
 const TOTAL_SEC = RUNUP_SEC + flightSec + SPLASH_SEC
 
-// 実況テロップ
-const script = commentary({ distance: props.distance, failure: props.failure, aircraftType: props.aircraftType })
+// 実況テロップ (マウント時点の表示言語で作る)
+const script = commentary({ distance: props.distance, failure: props.failure, aircraftType: props.aircraftType }, locale.value)
 const lineIndex = ref(-1)
 const caption = computed(() => script[lineIndex.value] ?? null)
 
@@ -426,14 +428,14 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="wrap" class="relative overflow-hidden border-2 border-ink">
-    <canvas ref="canvas" class="block w-full" aria-label="飛行アニメーション" role="img"></canvas>
+    <canvas ref="canvas" class="block w-full" :aria-label="t('canvas.aria')" role="img"></canvas>
     <div class="pointer-events-none absolute left-3 top-3 border-l-4 border-blood bg-ink/85 px-3 py-1.5 text-paper">
       <div class="kicker text-[10px] text-paper/60">Distance</div>
       <div class="font-rock text-3xl tracking-wide tabular-nums">{{ formatDistance(shownDistance) }}</div>
-      <div class="text-xs tabular-nums text-paper/60">高度 {{ shownAltitude.toFixed(1) }} m</div>
+      <div class="text-xs tabular-nums text-paper/60">{{ t('canvas.altitude', { alt: shownAltitude.toFixed(1) }) }}</div>
     </div>
     <div class="pointer-events-none absolute right-3 top-3 bg-ink/85 px-3 py-1 text-xs text-paper">
-      {{ windMs >= 0 ? '追い風' : '向かい風' }} {{ Math.abs(windMs).toFixed(1) }} m/s
+      {{ t(windMs >= 0 ? 'wind.tailwind' : 'wind.headwind') }} {{ Math.abs(windMs).toFixed(1) }} m/s
     </div>
     <!-- 実況テロップ (読み上げソフトにも伝える) -->
     <div class="pointer-events-none absolute bottom-3 left-3 right-24 flex" aria-live="polite">
@@ -448,7 +450,7 @@ onBeforeUnmount(() => {
     </div>
     <button v-if="!done" type="button" @click="skip"
             class="absolute bottom-3 right-3 border border-paper/60 bg-ink/60 px-3 py-2 text-xs text-paper hover:bg-ink">
-      スキップ ⏭
+      {{ t('canvas.skip') }}
     </button>
   </div>
 </template>

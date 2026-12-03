@@ -3,7 +3,10 @@
 // 描いた内容は「操作の記録 (actions)」として持ち、元に戻す・保存・書き出しはその記録を描き直して行う。
 // 座標は常に 1600×1200 の論理座標 (canvas の内部解像度も同じ。表示サイズは CSS で合わせる)。
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { canvasToPngFile } from '../svgToPng.js'
+
+const { t } = useI18n({ useScope: 'global' })
 
 const props = defineProps({
   // スライダーで作った設計図を下書きとして返す関数 (canvas を返す)
@@ -18,20 +21,20 @@ const STORAGE_KEY = 'birdman.sketch'
 const MAX_SAVED_ACTIONS = 2000
 
 const COLORS = [
-  { value: '#1f2937', label: '黒' },
-  { value: '#1d4ed8', label: '青' },
-  { value: '#dc2626', label: '赤' },
+  { value: '#1f2937', key: 'black' },
+  { value: '#1d4ed8', key: 'blue' },
+  { value: '#dc2626', key: 'red' },
 ]
 const WIDTHS = [
-  { value: 4, label: '細' },
-  { value: 9, label: '中' },
-  { value: 18, label: '太' },
+  { value: 4, key: 'thin' },
+  { value: 9, key: 'medium' },
+  { value: 18, key: 'thick' },
 ]
 const TOOLS = [
-  { value: 'pen', label: 'ペン', icon: '✏️' },
-  { value: 'line', label: '直線', icon: '📏' },
-  { value: 'text', label: '文字', icon: '🔤' },
-  { value: 'eraser', label: '消しゴム', icon: '🧽' },
+  { value: 'pen', icon: '✏️' },
+  { value: 'line', icon: '📏' },
+  { value: 'text', icon: '🔤' },
+  { value: 'eraser', icon: '🧽' },
 ]
 const ERASER_WIDTH = 44
 const TEXT_SIZE = 40
@@ -135,7 +138,7 @@ async function drawBackground() {
       ctx.drawImage(underlay, 0, 0, W, H)
       ctx.restore()
     } catch {
-      underlayError.value = '下書きを読み込めませんでした。'
+      underlayError.value = t('sketch.underlayError')
     }
   }
 }
@@ -294,17 +297,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 <template>
   <div>
     <!-- 道具 -->
-    <div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 flyer p-3" role="toolbar" aria-label="描画ツール">
+    <div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 flyer p-3" role="toolbar" :aria-label="t('sketch.toolbar')">
       <div class="flex gap-1">
-        <button v-for="t in TOOLS" :key="t.value" type="button" :aria-pressed="tool === t.value"
+        <button v-for="tl in TOOLS" :key="tl.value" type="button" :aria-pressed="tool === tl.value"
                 class="whitespace-nowrap px-2 py-2 text-sm font-semibold transition sm:px-2.5 sm:py-1.5"
-                :class="tool === t.value ? 'bg-ink text-paper' : 'text-ink/70 hover:bg-paper-dim'"
-                @click="tool = t.value">
-          <span aria-hidden="true">{{ t.icon }}</span> {{ t.label }}
+                :class="tool === tl.value ? 'bg-ink text-paper' : 'text-ink/70 hover:bg-paper-dim'"
+                @click="tool = tl.value">
+          <span aria-hidden="true">{{ tl.icon }}</span> {{ t(`sketch.tools.${tl.value}`) }}
         </button>
       </div>
       <div class="flex items-center gap-1.5" :class="{ 'opacity-40': tool === 'eraser' }">
-        <button v-for="c in COLORS" :key="c.value" type="button" :aria-label="c.label" :aria-pressed="color === c.value"
+        <button v-for="c in COLORS" :key="c.value" type="button" :aria-label="t(`sketch.colors.${c.key}`)" :aria-pressed="color === c.value"
                 :disabled="tool === 'eraser'"
                 class="h-9 w-9 rounded-full border-2 transition sm:h-7 sm:w-7"
                 :class="color === c.value ? 'border-blood ring-2 ring-blood/40' : 'border-paper ring-1 ring-ink/40'"
@@ -315,15 +318,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
                 :disabled="tool === 'eraser' || tool === 'text'"
                 class="rounded-lg px-3 py-2 text-sm transition sm:px-2.5 sm:py-1.5"
                 :class="width === w.value ? 'bg-ink text-paper' : 'text-ink/70 hover:bg-paper-dim'"
-                @click="width = w.value">{{ w.label }}</button>
+                @click="width = w.value">{{ t(`sketch.widths.${w.key}`) }}</button>
       </div>
       <div class="ml-auto flex gap-1">
         <button type="button" class="px-2.5 py-1.5 text-sm text-ink/70 hover:bg-paper-dim disabled:opacity-30"
-                :disabled="!actions.length" title="元に戻す (⌘Z)" @click="undo">↩️ 戻す</button>
+                :disabled="!actions.length" :title="t('sketch.undoTitle')" @click="undo">↩️ {{ t('sketch.undo') }}</button>
         <button type="button" class="px-2.5 py-1.5 text-sm text-ink/70 hover:bg-paper-dim disabled:opacity-30"
-                :disabled="!redoStack.length" title="やり直す (⇧⌘Z)" @click="redo">↪️ やり直す</button>
+                :disabled="!redoStack.length" :title="t('sketch.redoTitle')" @click="redo">↪️ {{ t('sketch.redo') }}</button>
         <button type="button" class="rounded-lg px-2.5 py-1.5 text-sm text-blood hover:bg-red-50 disabled:opacity-30"
-                :disabled="isEmpty" @click="clearAll">🗑️ 全消し</button>
+                :disabled="isEmpty" @click="clearAll">{{ t('sketch.clear') }}</button>
       </div>
     </div>
 
@@ -333,28 +336,28 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       <canvas ref="inkCanvas" :width="W" :height="H"
               class="absolute inset-0 h-full w-full touch-none"
               :class="tool === 'text' ? 'cursor-text' : 'cursor-crosshair'"
-              role="img" aria-label="手描きの設計図"
+              role="img" :aria-label="t('sketch.canvasAria')"
               @pointerdown="onPointerDown" @pointermove="onPointerMove"
               @pointerup="onPointerUp" @pointercancel="onPointerUp" />
       <input v-if="pendingText" ref="textInput" v-model="pendingText.value" maxlength="40"
-             placeholder="文字を入力して Enter"
+             :placeholder="t('sketch.textPlaceholder')"
              class="absolute w-56 max-w-full -translate-y-1/2 rounded border border-blood bg-paper/95 px-2 py-1 text-sm shadow focus:outline-none"
              :style="{ left: `${pendingText.cssX}px`, top: `${pendingText.cssY}px`, color }"
              @keydown.enter.prevent="commitText" @keydown.esc.prevent="cancelText" @blur="commitText" />
       <p v-if="isEmpty && !useUnderlay"
-         class="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-ink/60">
-        ここに機体を描いてください。<br />上から見た形（主翼・胴体・尾翼）と、翼幅などの寸法を書くと審査で伝わりやすくなります。
+         class="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-ink/60"
+         v-html="t('sketch.emptyHint')">
       </p>
     </div>
 
     <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-steel">
       <label v-if="underlayProvider" class="flex cursor-pointer items-center gap-2">
         <input v-model="useUnderlay" type="checkbox" class="h-5 w-5 shrink-0 accent-blood" />
-        スライダーで作った設計図を下書きにする（下書きも一緒に審査に出されます）
+        {{ t('sketch.underlay') }}
       </label>
       <span v-if="underlayError" class="text-blood">{{ underlayError }}</span>
-      <span class="pointer-coarse:hidden">📏 直線: ドラッグで引く ・ 🔤 文字: 置きたい場所をクリック</span>
-      <span class="hidden pointer-coarse:inline">📏 直線: 指でなぞって引く ・ 🔤 文字: 置きたい場所をタップ</span>
+      <span class="pointer-coarse:hidden">{{ t('sketch.hintDesktop') }}</span>
+      <span class="hidden pointer-coarse:inline">{{ t('sketch.hintTouch') }}</span>
     </div>
   </div>
 </template>

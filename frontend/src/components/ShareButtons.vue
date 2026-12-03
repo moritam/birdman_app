@@ -1,6 +1,9 @@
 <script setup>
 import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { formatDistance } from '../api.js'
+
+const { t } = useI18n({ useScope: 'global' })
 
 const props = defineProps({
   flight: { type: Object, required: true },
@@ -21,10 +24,10 @@ const versusCardUrl = computed(() => (props.versus
 const text = computed(() => {
   const f = props.flight
   if (props.versus) {
-    return `⚔️ ${f.design_name} vs ${props.versus.opponentName}！ ${props.versus.text} #鳥人間グランプリ`
+    return t('share.versusText', { name: f.design_name, opponent: props.versus.opponentName, text: props.versus.text })
   }
-  const from = f.glyph ? `「${f.glyph}」の字から設計した ` : ''
-  return `${from}${f.design_name} が ${formatDistance(f.distance_m)} 飛んだ！（${f.rank} 位 / ${f.total} 機中）#鳥人間グランプリ`
+  const from = f.glyph ? t('share.fromGlyph', { glyph: f.glyph }) : ''
+  return from + t('share.flightText', { name: f.design_name, distance: formatDistance(f.distance_m), rank: f.rank, total: f.total })
 })
 const xUrl = computed(() =>
   `https://x.com/intent/post?${new URLSearchParams({ text: text.value, url: url.value })}`)
@@ -35,30 +38,30 @@ async function copyLink() {
     copied.value = true
     setTimeout(() => { copied.value = false }, 2000)
   } catch {
-    window.prompt('このリンクをコピーしてください', url.value)
+    window.prompt(t('share.copyPrompt'), url.value)
   }
 }
 
 async function nativeShare() {
   try {
-    await navigator.share({ title: '鳥人間グランプリ', text: text.value, url: url.value })
+    await navigator.share({ title: t('app.title'), text: text.value, url: url.value })
   } catch { /* キャンセルされたときなど */ }
 }
 </script>
 
 <template>
   <div class="flex flex-wrap items-center justify-center gap-2 text-sm">
-    <span class="text-steel max-sm:w-full max-sm:text-center">記録をシェア:</span>
+    <span class="text-steel max-sm:w-full max-sm:text-center">{{ t('share.label') }}</span>
     <a :href="xUrl" target="_blank" rel="noopener noreferrer"
-       class="border-2 border-paper bg-paper px-4 py-1.5 font-bold text-ink hover:bg-paper-dim">𝕏 でポスト</a>
+       class="border-2 border-paper bg-paper px-4 py-1.5 font-bold text-ink hover:bg-paper-dim">{{ t('share.postX') }}</a>
     <button type="button" class="border-2 border-paper px-4 py-1.5 font-bold text-paper hover:bg-paper hover:text-ink"
             @click="copyLink">
-      {{ copied ? '✅ コピーしました' : '🔗 リンクをコピー' }}
+      {{ copied ? t('share.copied') : t('share.copy') }}
     </button>
     <button v-if="canNativeShare" type="button"
             class="border-2 border-paper px-4 py-1.5 font-bold text-paper hover:bg-paper hover:text-ink"
-            @click="nativeShare">📤 その他</button>
+            @click="nativeShare">{{ t('share.more') }}</button>
     <a v-if="versus" :href="versusCardUrl" target="_blank" rel="noopener noreferrer"
-       class="border-2 border-paper px-4 py-1.5 font-bold text-paper hover:bg-paper hover:text-ink">🖼 対決カード</a>
+       class="border-2 border-paper px-4 py-1.5 font-bold text-paper hover:bg-paper hover:text-ink">{{ t('share.versusCard') }}</a>
   </div>
 </template>
