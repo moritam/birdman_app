@@ -25,7 +25,7 @@ const namedRival = ref(false)
 const withGhost = ref(false)
 const ghost = computed(() => (withGhost.value && rival.value
   ? { path: rival.value.path, distance: rival.value.distance_m, failure: rival.value.failure,
-      imageUrl: rival.value.image_url, label: namedRival.value ? rival.value.design_name : t('flight.rankPlace', { rank: rival.value.rank }) }
+      scores: rival.value.evaluation?.scores ?? {}, label: namedRival.value ? rival.value.design_name : t('flight.rankPlace', { rank: rival.value.rank }) }
   : null))
 // 対決の勝敗 (ゴースト表示中だけ意味がある)
 const versus = computed(() => (rival.value
@@ -127,7 +127,7 @@ function replay() {
       :distance="flight.distance_m"
       :failure="flight.failure"
       :wind-ms="flight.wind_ms"
-      :image-url="flight.image_url"
+      :scores="ev.scores ?? {}"
       :glyph="flight.glyph ?? ''"
       :aircraft-type="flight.aircraft_type"
       :seed="flight.id"
