@@ -8,6 +8,7 @@ import NotFoundView from './views/NotFoundView.vue'
 import PilotView from './views/PilotView.vue'
 import JobView from './views/JobView.vue'
 import AdminView from './views/AdminView.vue'
+import PedalProtoView from './views/PedalProtoView.vue'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -19,6 +20,8 @@ const router = createRouter({
     { path: '/pilots/:name', name: 'pilot', component: PilotView, props: true },
     { path: '/jobs/:jobId', name: 'job', component: JobView, props: true },
     { path: '/admin', name: 'admin', component: AdminView },
+    // 連打プロトタイプ (検証用。通常のナビゲーションには載せない)
+    { path: '/proto/pedal', name: 'pedal-proto', component: PedalProtoView },
     { path: '/:path(.*)*', name: 'notfound', component: NotFoundView },
   ],
   scrollBehavior: () => ({ top: 0 }),

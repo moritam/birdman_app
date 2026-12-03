@@ -54,7 +54,7 @@ logger = logging.getLogger(__name__)
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 MAX_NAME_LEN = 20
 # 画面のある URL (frontend/src/router.js と合わせる)。ほかは 404 で返す
-SPA_PAGES = {"", "design", "ranking", "admin"}
+SPA_PAGES = {"", "design", "ranking", "admin", "proto/pedal"}
 # メモリに残す審査ジョブの上限 (超えたら古いものから消す)
 MAX_JOBS = 200
 FLIGHT_PAGE = re.compile(r"flights/(\d+)/?")
