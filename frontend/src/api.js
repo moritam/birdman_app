@@ -19,10 +19,12 @@ async function request(url, options = {}) {
 }
 
 // glyph: 「文字から設計」で作った機体ならその文字 (見た目の印に使うだけで、審査には関係しない)
-export async function createFlight(pilotName, imageFile, glyph = '') {
+// parentId: 改良元の記録の id (系譜)。同じパイロットの記録だけ指定できる
+export async function createFlight(pilotName, imageFile, glyph = '', parentId = null) {
   const form = new FormData()
   form.append('pilot_name', pilotName)
   if (glyph) form.append('glyph', glyph)
+  if (parentId != null) form.append('parent_id', parentId)
   form.append('image', imageFile)
   const flight = await request('/api/flights', { method: 'POST', body: form })
   cache.set(String(flight.id), flight)
@@ -31,10 +33,11 @@ export async function createFlight(pilotName, imageFile, glyph = '') {
 
 // 非同期の投稿: すぐ { job_id, status: 'judging' } が返る。審査の結果は getFlightJob で取りに行く。
 // 入力の誤りなどは createFlight と同じ形の Error になる
-export function createFlightJob(pilotName, imageFile, glyph = '') {
+export function createFlightJob(pilotName, imageFile, glyph = '', parentId = null) {
   const form = new FormData()
   form.append('pilot_name', pilotName)
   if (glyph) form.append('glyph', glyph)
+  if (parentId != null) form.append('parent_id', parentId)
   form.append('image', imageFile)
   return request('/api/flight-jobs', { method: 'POST', body: form })
 }

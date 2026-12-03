@@ -19,3 +19,20 @@ export function trendPoints(history, width, height, padding) {
 }
 
 const round = (n) => Math.round(n * 100) / 100
+
+/**
+ * 改良の系譜 (親子関係の木) を表示用の行に平らにする。
+ * lineages: [{ id, design_name, distance_m, scores, children: [...] }, ...] (API の応答の形)
+ * 返り値: [{ ...記録, lineage (何番目の系譜か), depth, version (v1, v2, ...), parent_distance_m }, ...]
+ * version はその系譜の中での世代 (根が 1)。枝分かれした改良版は同じ version になる
+ */
+export function flattenLineages(lineages) {
+  const rows = []
+  const walk = (node, lineage, depth, parentDistance) => {
+    const { children, ...rest } = node
+    rows.push({ ...rest, lineage, depth, version: depth + 1, parent_distance_m: parentDistance })
+    for (const child of children ?? []) walk(child, lineage, depth + 1, node.distance_m)
+  }
+  ;(lineages ?? []).forEach((root, i) => walk(root, i, 0, null))
+  return rows
+}

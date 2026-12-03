@@ -97,3 +97,16 @@ export function prefersReducedMotion() {
   if (typeof window === 'undefined') return false
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
+
+/** 対決 (ゴースト飛行) の勝敗。mine が自分の距離、theirs が相手の距離 (どちらも m)。 */
+export function versusResult(mine, theirs) {
+  const diff = Math.abs(mine - theirs)
+  return { outcome: mine > theirs ? 'win' : mine < theirs ? 'lose' : 'draw', diff }
+}
+
+/** 対決の勝敗を伝える文言。 */
+export function versusText(mine, theirs) {
+  const { outcome, diff } = versusResult(mine, theirs)
+  if (outcome === 'draw') return 'まったく同距離！ 引き分け'
+  return outcome === 'win' ? `${formatDistance(diff)} 差で勝利！` : `${formatDistance(diff)} 差で敗北…`
+}

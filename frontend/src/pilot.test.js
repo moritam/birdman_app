@@ -1,7 +1,7 @@
 // pilot.js のテスト (npm test)
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { trendPoints } from './pilot.js'
+import { flattenLineages, trendPoints } from './pilot.js'
 
 const flights = (...distances) => distances.map((d, i) => ({ id: i + 1, distance_m: d }))
 const parse = (s) => s.split(' ').map((p) => p.split(',').map(Number))
@@ -32,5 +32,36 @@ describe('距離の推移', () => {
     const pts = parse(trendPoints(flights(0, 0), 300, 100, 10))
     assert.equal(pts.length, 2)
     assert.ok(pts.every(([x, y]) => Number.isFinite(x) && y === 90))
+  })
+})
+
+describe('系譜の平坦化', () => {
+  const node = (id, distance_m, children = []) => ({ id, design_name: `機${id}`, distance_m, children })
+
+  it('v1 → v2 → v3 のチェーンが、世代と親の距離つきの行になる', () => {
+    const rows = flattenLineages([node(1, 100, [node(2, 150, [node(3, 120)])])])
+    assert.deepEqual(rows.map((r) => [r.id, r.version, r.depth, r.parent_distance_m]), [
+      [1, 1, 0, null],
+      [2, 2, 1, 100],
+      [3, 3, 2, 150],
+    ])
+    assert.ok(rows.every((r) => !('children' in r))) // 行には木の入れ子を持たせない
+  })
+
+  it('枝分かれした改良版は同じ世代になり、系譜ごとに番号が振られる', () => {
+    const rows = flattenLineages([
+      node(1, 100, [node(2, 150), node(3, 90)]),
+      node(4, 50, [node(5, 80)]),
+    ])
+    assert.deepEqual(rows.map((r) => [r.id, r.lineage, r.version]), [
+      [1, 0, 1], [2, 0, 2], [3, 0, 2],
+      [4, 1, 1], [5, 1, 2],
+    ])
+  })
+
+  it('空や undefined でも空の配列', () => {
+    assert.deepEqual(flattenLineages([]), [])
+    assert.deepEqual(flattenLineages(undefined), [])
+    assert.deepEqual(flattenLineages(null), [])
   })
 })

@@ -1,11 +1,12 @@
 """鳥人間コンテスト風アプリの API サーバー。
 
-POST   /api/flights          設計図を投稿して飛行 (審査 → 距離計算 → 記録)
+POST   /api/flights          設計図を投稿して飛行 (審査 → 距離計算 → 記録)。parent_id で改良元の記録を指定できる
 POST   /api/flight-jobs      非同期の投稿 (すぐ job_id を返し、裏で審査する)
 GET    /api/flight-jobs/{job_id}  審査の状態 (judging|done|error) と結果の取得 (ポーリング用)
 GET    /api/flights          ランキング (距離の降順。period=week|month|season・type・pilot・glyph で絞り込める)
 GET    /api/flights/{id}     飛行記録の詳細 (アニメーション用の経路・講評を含む)
 GET    /api/flights/{id}/card.png  シェア用のカード画像 (SNS のプレビューに使う)
+GET    /api/flights/{id}/versus-card.png?opponent={id}  対決 (ゴースト飛行) のシェア用カード画像
 DELETE /api/flights/{id}     記録の削除 (運営者用。BIRDMAN_ADMIN_TOKEN が必要)
 GET    /api/hall-of-fame     殿堂入り (終わったシーズンの上位 10 件。呼ぶと過去のシーズンを自動で締める)
 POST   /api/admin/seasons/close  終わったシーズンを今すぐ締める (運営者用)
@@ -35,7 +36,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import ogp
-from .card import render_card
+from .card import render_card, render_versus_card
 from .db import FlightStore, season_bounds, season_of
 from .glyph import is_single_glyph
 from .images import CleanImage, InvalidImage, sanitize
@@ -164,9 +165,10 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
     app = FastAPI(title="Birdman Contest API")
 
     async def validate_submission(request: Request, pilot_name: str, glyph: str,
-                                  image: UploadFile | None) -> tuple[str, str, CleanImage]:
+                                  image: UploadFile | None,
+                                  parent_id: int | None = None) -> tuple[str, str, CleanImage]:
         """投稿の入力検査とレート制限。同期の POST /api/flights と非同期の POST /api/flight-jobs で共通。
-        問題があれば HTTPException (422 / 429) を投げる。"""
+        問題があれば HTTPException (400 / 422 / 429) を投げる。"""
         pilot_name = pilot_name.strip()
         errors = {}
         if not pilot_name:
@@ -198,6 +200,14 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
         if errors:
             raise HTTPException(status_code=422, detail={"errors": errors})
 
+        # 改良元 (系譜の親) は、実在する自分の記録だけ。他人の記録を親に名乗ることはできない。
+        # 親は投稿より前に作られた記録しかありえないので、系譜が循環することもない
+        if parent_id is not None:
+            parent = store.get(parent_id)
+            if parent is None or parent["pilot_name"] != pilot_name:
+                raise HTTPException(status_code=400, detail={
+                    "error": "改良元の記録が見つからないか、別のパイロットの記録です。"})
+
         if not limiter.allow(client_ip(request)):
             raise HTTPException(status_code=429, detail={
                 "error": "投稿が多すぎます。1 時間ほど待ってからもう一度お試しください。"})
@@ -205,7 +215,8 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
         assert clean is not None
         return pilot_name, glyph, clean
 
-    def process_submission(pilot_name: str, glyph: str, clean: CleanImage, judge: Judge) -> dict:
+    def process_submission(pilot_name: str, glyph: str, clean: CleanImage, judge: Judge,
+                           parent_id: int | None = None) -> dict:
         """審査 → 飛行 → 画像保存 → 記録。時間のかかる同期処理なので、スレッドプールで呼ぶこと。
         失敗は SubmissionError (detail は HTTP 応答の detail と同じ形)。"""
         judge_version = getattr(judge, "version", JUDGE_VERSION)
@@ -252,6 +263,7 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
             image_key=key,
             glyph=glyph or None,
             image_phash=format(phash_value, "016x"),
+            parent_id=parent_id,
         )
         flight = store.get(flight_id)
         # 近重複でも拒否はせず、同じパイロットの前の記録とほぼ同じことを知らせるだけ
@@ -265,21 +277,23 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
         request: Request,
         pilot_name: str = Form(""),
         glyph: str = Form(""),
+        parent_id: int | None = Form(None),
         image: UploadFile | None = File(None),
         judge: Judge = Depends(get_judge),
     ):
-        pilot_name, glyph, clean = await validate_submission(request, pilot_name, glyph, image)
+        pilot_name, glyph, clean = await validate_submission(request, pilot_name, glyph, image, parent_id)
         try:
             # 審査は同期処理なので別スレッドで実行し、その間も他のリクエストに応答できるようにする
-            return await run_in_threadpool(process_submission, pilot_name, glyph, clean, judge)
+            return await run_in_threadpool(process_submission, pilot_name, glyph, clean, judge, parent_id)
         except SubmissionError as e:
             raise HTTPException(status_code=e.status_code, detail=e.detail) from e
 
-    def run_job(job_id: str, pilot_name: str, glyph: str, clean: CleanImage, judge: Judge) -> None:
+    def run_job(job_id: str, pilot_name: str, glyph: str, clean: CleanImage, judge: Judge,
+                parent_id: int | None = None) -> None:
         """裏で審査して jobs を更新する (通常の def なので FastAPI がスレッドプールで実行する)。"""
         job = jobs[job_id]
         try:
-            job["flight"] = process_submission(pilot_name, glyph, clean, judge)
+            job["flight"] = process_submission(pilot_name, glyph, clean, judge, parent_id)
             job["status"] = "done"
         except SubmissionError as e:
             # 利用者向けの文言を取り出す (JudgeError は detail.error、不適切画像は detail.errors.image)
@@ -296,18 +310,19 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
         background_tasks: BackgroundTasks,
         pilot_name: str = Form(""),
         glyph: str = Form(""),
+        parent_id: int | None = Form(None),
         image: UploadFile | None = File(None),
         judge: Judge = Depends(get_judge),
     ):
         # 入力検査とレート制限は同期の POST /api/flights と同じ (エラーもその場で返す)
-        pilot_name, glyph, clean = await validate_submission(request, pilot_name, glyph, image)
+        pilot_name, glyph, clean = await validate_submission(request, pilot_name, glyph, image, parent_id)
         job_id = uuid.uuid4().hex
         jobs[job_id] = {"status": "judging", "flight": None, "error": None}
         # 単一インスタンス前提のメモリ内管理。再起動で消え、複数台構成では共有されない。
         # 増え続けないよう、上限を超えたら古いものから消す (dict は挿入順)
         while len(jobs) > MAX_JOBS:
             del jobs[next(iter(jobs))]
-        background_tasks.add_task(run_job, job_id, pilot_name, glyph, clean, judge)
+        background_tasks.add_task(run_job, job_id, pilot_name, glyph, clean, judge, parent_id)
         return {"job_id": job_id, "status": "judging"}
 
     @app.get("/api/flight-jobs/{job_id}")
@@ -357,6 +372,22 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
         image_path = upload_dir / Path(flight["image_url"]).name
         # 順位は新しい記録で変わるので、長くはキャッシュさせない
         return Response(render_card(flight, image_path), media_type="image/png",
+                        headers={"Cache-Control": "public, max-age=300"})
+
+    @app.get("/api/flights/{flight_id}/versus-card.png")
+    def flight_versus_card(flight_id: int, opponent: int):
+        flight = store.get(flight_id)
+        if flight is None:
+            raise HTTPException(status_code=404, detail={"error": "記録が見つかりません。"})
+        if opponent == flight_id:
+            raise HTTPException(status_code=400, detail={"error": "対決相手に自分自身は選べません。"})
+        rival = store.get(opponent)
+        if rival is None:
+            raise HTTPException(status_code=404, detail={"error": "対決相手の記録が見つかりません。"})
+        image_path = upload_dir / Path(flight["image_url"]).name
+        opponent_image_path = upload_dir / Path(rival["image_url"]).name
+        return Response(render_versus_card(flight, rival, image_path, opponent_image_path),
+                        media_type="image/png",
                         headers={"Cache-Control": "public, max-age=300"})
 
     @app.delete("/api/flights/{flight_id}", status_code=204, include_in_schema=False)
@@ -410,7 +441,12 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
                 flight = store.get(int(m.group(1)))
                 if flight:
                     found = True
-                    meta = ogp.flight_meta(flight, page_url, f"{root}/api/flights/{flight['id']}/card.png")
+                    card_url = f"{root}/api/flights/{flight['id']}/card.png"
+                    # 対決リンク (?rival={id}) では、プレビュー画像も対決カードにする
+                    rival_id = request.query_params.get("rival", "")
+                    if rival_id.isdigit() and int(rival_id) != flight["id"] and store.get(int(rival_id)):
+                        card_url = f"{root}/api/flights/{flight['id']}/versus-card.png?opponent={int(rival_id)}"
+                    meta = ogp.flight_meta(flight, page_url, card_url)
             return HTMLResponse(ogp.render(index_html, meta), status_code=200 if found else 404,
                                 # 更新後に古い画面 (消えた assets を指す) を出さない
                                 headers={"Cache-Control": "no-cache"})
