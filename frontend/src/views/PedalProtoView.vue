@@ -58,6 +58,7 @@ function tap() {
 }
 
 function onPedalButton(e) {
+  e.preventDefault() // ダブルタップズーム等のブラウザ既定動作を抑止する
   tap()
   e.currentTarget.blur() // スペースキーの連打がボタンの再押下にならないように
 }
@@ -244,7 +245,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="mx-auto max-w-3xl px-4">
+  <div class="mx-auto max-w-3xl px-4 touch-manipulation">
     <div class="flyer p-6">
       <p class="kicker text-sm text-blood">Prototype</p>
       <h1 class="mt-1 font-display text-2xl">連打プロトタイプ</h1>
@@ -294,7 +295,7 @@ onBeforeUnmount(() => {
           {{ phase === 'finished' ? 'もう一度飛ぶ' : '飛行開始' }}
         </button>
         <button
-          class="btn-blood h-28 w-28 rounded-full text-xl select-none"
+          class="btn-blood h-28 w-28 rounded-full text-xl select-none touch-manipulation"
           :disabled="phase !== 'flying'"
           :class="{ 'opacity-40': phase !== 'flying' }"
           @pointerdown="onPedalButton"
