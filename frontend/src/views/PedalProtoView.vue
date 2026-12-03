@@ -25,6 +25,10 @@ let raf = null
 let lastNow = null
 let propAngle = 0
 let maxAltSeen = 12
+let tapFlash = 0
+
+const ripples = ref([])
+let rippleId = 0
 
 const staminaPct = computed(() => Math.round(stamina.value * 100))
 const staminaColor = computed(() => (stamina.value > 0.35 ? '#3d9970' : '#c8102e'))
@@ -55,6 +59,12 @@ function start() {
 function tap() {
   if (phase.value !== 'flying') return
   taps.push(state.t)
+  // タップへの反応: ボタンに波紋、機体まわりに速度線、軽い振動
+  tapFlash = 1
+  const id = ++rippleId
+  ripples.value.push(id)
+  setTimeout(() => { ripples.value = ripples.value.filter((r) => r !== id) }, 480)
+  if (navigator.vibrate) navigator.vibrate(8)
 }
 
 function onPedalButton(e) {
@@ -78,6 +88,7 @@ function loop(now) {
   lastNow = now
 
   const r = tapRate(taps, state.t)
+  tapFlash = Math.max(0, tapFlash - dt * 3)
   stepFlight(state, dt, r)
   taps = taps.filter((t) => t > state.t - 2)
   propAngle += state.thrust * dt * 1.5
@@ -220,6 +231,28 @@ function draw() {
   ctx.restore()
   ctx.restore()
 
+  // タップへの反応: プロペラの回転円盤と機体後方の速度線 (タップ直後ほど強い)
+  if (!state.done && (tapFlash > 0.02 || state.thrust > 0.05)) {
+    const discAlpha = Math.min(0.3, 0.08 + state.thrust * 0.25 + tapFlash * 0.12)
+    ctx.fillStyle = `rgba(13,13,13,${discAlpha})`
+    ctx.beginPath()
+    ctx.ellipse(px + 18, py + 2, 3.5, 9, 0, 0, Math.PI * 2)
+    ctx.fill()
+    const lines = 5
+    ctx.lineWidth = 2
+    for (let i = 0; i < lines; i++) {
+      const ly = py - 12 + i * 6 + Math.sin(state.t * 9 + i * 1.7) * 1.5
+      const len = 14 + 46 * tapFlash + state.thrust * 18
+      const lx = px - 24 - (i % 3) * 9
+      ctx.strokeStyle = `rgba(255,255,255,${0.25 + 0.5 * tapFlash})`
+      ctx.beginPath()
+      ctx.moveTo(lx, ly)
+      ctx.lineTo(lx - len, ly)
+      ctx.stroke()
+    }
+    ctx.lineWidth = 1
+  }
+
   // 着水の水しぶき
   if (state.done) {
     ctx.strokeStyle = 'rgba(255,255,255,0.9)'
@@ -294,14 +327,21 @@ onBeforeUnmount(() => {
         <button v-if="phase !== 'flying'" class="btn-blood px-6 py-3" @click="start">
           {{ phase === 'finished' ? 'もう一度飛ぶ' : '飛行開始' }}
         </button>
-        <button
-          class="btn-blood h-28 w-28 rounded-full text-xl select-none touch-manipulation"
-          :disabled="phase !== 'flying'"
-          :class="{ 'opacity-40': phase !== 'flying' }"
-          @pointerdown="onPedalButton"
-        >
-          漕ぐ
-        </button>
+        <span class="relative inline-flex">
+          <span
+            v-for="id in ripples"
+            :key="id"
+            class="pedal-ripple pointer-events-none absolute inset-0 rounded-full border-4 border-blood"
+          ></span>
+          <button
+            class="btn-blood h-28 w-28 rounded-full text-xl select-none touch-manipulation transition-transform active:scale-90"
+            :disabled="phase !== 'flying'"
+            :class="{ 'opacity-40': phase !== 'flying' }"
+            @pointerdown="onPedalButton"
+          >
+            漕ぐ
+          </button>
+        </span>
         <p class="w-full text-center text-xs text-steel">タップ / クリック / スペースキーで漕げます</p>
       </div>
 
@@ -314,3 +354,19 @@ onBeforeUnmount(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.pedal-ripple {
+  animation: pedal-ripple 0.45s ease-out forwards;
+}
+@keyframes pedal-ripple {
+  from {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  to {
+    transform: scale(1.8);
+    opacity: 0;
+  }
+}
+</style>
