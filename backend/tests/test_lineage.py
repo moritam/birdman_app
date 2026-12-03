@@ -59,9 +59,12 @@ def test_job_with_parent_records_lineage(client):
     first = post(client).json()
     res = post_job(client, image=make_png((9, 9, 9)), parent_id=first["id"])
     assert res.status_code == 202
-    job = client.get(f"/api/flight-jobs/{res.json()['job_id']}").json()
-    assert job["status"] == "done"
-    assert job["flight"]["parent_id"] == first["id"]
+    job_id = res.json()["job_id"]
+    job = client.get(f"/api/flight-jobs/{job_id}").json()
+    assert job["status"] == "ready"  # 審査が終わり、飛行待ち
+    done = client.post(f"/api/flight-jobs/{job_id}/complete", json={"mode": "auto"})
+    assert done.status_code == 200
+    assert done.json()["parent_id"] == first["id"]
 
 
 def test_job_with_bad_parent_is_400_synchronously(client):

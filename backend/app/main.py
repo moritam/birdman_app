@@ -1,8 +1,9 @@
 """鳥人間コンテスト風アプリの API サーバー。
 
-POST   /api/flights          設計図を投稿して飛行 (審査 → 距離計算 → 記録)。parent_id で改良元の記録を、locale で審査コメントの言語 (ja|en) を指定できる
+POST   /api/flights          設計図を投稿して飛行 (審査 → 距離計算 → 記録、おまかせモード)。parent_id で改良元の記録を、locale で審査コメントの言語 (ja|en) を指定できる
 POST   /api/flight-jobs      非同期の投稿 (すぐ job_id を返し、裏で審査する)
-GET    /api/flight-jobs/{job_id}  審査の状態 (judging|done|error) と結果の取得 (ポーリング用)
+GET    /api/flight-jobs/{job_id}  審査の状態 (judging|ready|done|error) と結果の取得 (ポーリング用)。ready は審査完了・飛行待ちで、pending に機体情報が入る
+POST   /api/flight-jobs/{job_id}/complete  飛行の記録。{mode: 'pedal', taps: [秒...], distance: 主張距離} か {mode: 'auto'} を送る。pedal はタップログをサーバーで再計算して距離を確定する
 GET    /api/flights          ランキング (距離の降順。period=week|month|season・type・pilot・glyph で絞り込める)
 GET    /api/flights/{id}     飛行記録の詳細 (アニメーション用の経路・講評を含む)
 GET    /api/flights/{id}/card.png  シェア用のカード画像 (SNS のプレビューに使う)
@@ -42,6 +43,8 @@ from .glyph import is_single_glyph
 from .images import CleanImage, InvalidImage, sanitize
 from .judge import JUDGE_VERSION, Judge, JudgeError, default_judge
 from .moderation import contains_ng_word, load_ng_words
+from .pedal import path_of as pedal_path_of
+from .pedal import simulate_taps
 from .phash import NEAR_DUPLICATE_MAX_HAMMING, dhash
 from .physics import simulate
 
@@ -57,6 +60,9 @@ MAX_NAME_LEN = 20
 SPA_PAGES = {"", "design", "ranking", "admin", "proto/pedal"}
 # メモリに残す審査ジョブの上限 (超えたら古いものから消す)
 MAX_JOBS = 200
+# 連打モードのタップログの上限。最長でも数分の飛行で、毎秒 8 回が物理上の上限なので十分すぎる数
+MAX_TAPS = 4000
+MAX_TAP_TIME_SEC = 600.0  # タップ時刻 (飛行開始からの秒) の上限
 FLIGHT_PAGE = re.compile(r"flights/(\d+)/?")
 PILOT_PAGE = re.compile(r"pilots/[^/]+/?")
 JOB_PAGE = re.compile(r"jobs/[^/]+/?")
@@ -147,6 +153,7 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
                         else os.environ.get("BIRDMAN_CLIENT_IP_HEADER", "")).strip()
     judge_instance: Judge | None = judge
     jobs: dict[str, dict] = {}  # 非同期審査のジョブ (job_id → 状態)
+    pendings: dict[str, dict] = {}  # 審査済み・飛行待ちの内部情報 (job_id → judge_submission の戻り値)
 
     def get_judge() -> Judge:
         nonlocal judge_instance
@@ -223,9 +230,11 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
         assert clean is not None
         return pilot_name, glyph, clean
 
-    def process_submission(pilot_name: str, glyph: str, clean: CleanImage, judge: Judge,
-                           parent_id: int | None = None, locale: str = "ja") -> dict:
-        """審査 → 飛行 → 画像保存 → 記録。時間のかかる同期処理なので、スレッドプールで呼ぶこと。
+    def judge_submission(pilot_name: str, glyph: str, clean: CleanImage, judge: Judge,
+                         parent_id: int | None = None, locale: str = "ja") -> dict:
+        """審査と画像保存までを行い、飛行待ちの情報 (pending) を返す。
+        実際の飛行と記録は record_submission で行う (連打モードは利用者が飛ばしてから記録するため)。
+        時間のかかる同期処理なので、スレッドプールで呼ぶこと。
         失敗は SubmissionError (detail は HTTP 応答の detail と同じ形)。"""
         judge_version = getattr(judge, "version", JUDGE_VERSION)
         key = image_key(clean, judge_version)
@@ -255,33 +264,65 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
             raise SubmissionError(422, {"errors": {
                 "image": "この画像は公開ランキングに載せられないため、投稿できません。"}})
 
-        result = simulate(evaluation, seed=int(key[:16], 16))
-
         image_file = f"{uuid.uuid4().hex}.{clean.ext}"
         (upload_dir / image_file).write_bytes(clean.data)
 
         # 見た目の近さ用のハッシュ (拡大や再圧縮をした「ほぼ同じ絵」を見つけるため)
         phash_value = dhash(clean.data)
 
+        return {
+            "pilot_name": pilot_name,
+            "glyph": glyph or None,
+            "evaluation": evaluation,
+            "image_file": image_file,
+            "image_key": key,
+            "image_phash": phash_value,
+            "parent_id": parent_id,
+        }
+
+    def record_submission(pending: dict, mode: str, taps: list[float] | None = None) -> dict:
+        """飛行して記録する。mode='auto' は従来の自動計算、'pedal' はタップログを
+        サーバーで再シミュレーションして距離を確定する (クライアントの主張距離は使わない)。"""
+        evaluation = pending["evaluation"]
+        if mode == "pedal":
+            result = simulate_taps(evaluation.get("scores", {}), taps or [])
+            distance_m = round(max(result["distance"], 0.0), 2)
+            failure = "none"  # 自分で漕いだ飛行に、審査員の予想失敗は適用しない
+            wind_ms = 0.0
+            path = pedal_path_of(result)
+        else:
+            result = simulate(evaluation, seed=int(pending["image_key"][:16], 16))
+            distance_m = result.distance_m
+            failure = result.failure
+            wind_ms = result.wind_ms
+            path = result.path
+
         flight_id = store.insert(
-            pilot_name=pilot_name,
+            pilot_name=pending["pilot_name"],
             evaluation=evaluation,
-            distance_m=result.distance_m,
-            failure=result.failure,
-            wind_ms=result.wind_ms,
-            path=result.path,
-            image_file=image_file,
-            image_key=key,
-            glyph=glyph or None,
-            image_phash=format(phash_value, "016x"),
-            parent_id=parent_id,
+            distance_m=distance_m,
+            failure=failure,
+            wind_ms=wind_ms,
+            path=path,
+            image_file=pending["image_file"],
+            image_key=pending["image_key"],
+            glyph=pending["glyph"],
+            image_phash=format(pending["image_phash"], "016x"),
+            parent_id=pending["parent_id"],
+            mode=mode,
         )
         flight = store.get(flight_id)
         # 近重複でも拒否はせず、同じパイロットの前の記録とほぼ同じことを知らせるだけ
-        similar = store.nearest_similar(pilot_name, phash_value, exclude_id=flight_id)
+        similar = store.nearest_similar(pending["pilot_name"], pending["image_phash"], exclude_id=flight_id)
         if similar and similar["hamming"] <= NEAR_DUPLICATE_MAX_HAMMING:
             flight["similar_to"] = similar
         return flight
+
+    def process_submission(pilot_name: str, glyph: str, clean: CleanImage, judge: Judge,
+                           parent_id: int | None = None, locale: str = "ja") -> dict:
+        """審査 → 飛行 (おまかせ) → 記録。同期の POST /api/flights 用。"""
+        pending = judge_submission(pilot_name, glyph, clean, judge, parent_id, locale)
+        return record_submission(pending, "auto")
 
     @app.post("/api/flights", status_code=201)
     async def create_flight(
@@ -303,11 +344,20 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
 
     def run_job(job_id: str, pilot_name: str, glyph: str, clean: CleanImage, judge: Judge,
                 parent_id: int | None = None, locale: str = "ja") -> None:
-        """裏で審査して jobs を更新する (通常の def なので FastAPI がスレッドプールで実行する)。"""
+        """裏で審査して jobs を更新する (通常の def なので FastAPI がスレッドプールで実行する)。
+        審査が終わったら status='ready' (飛行待ち) にし、記録は complete の呼び出しで行う。"""
         job = jobs[job_id]
         try:
-            job["flight"] = process_submission(pilot_name, glyph, clean, judge, parent_id, locale)
-            job["status"] = "done"
+            pending = judge_submission(pilot_name, glyph, clean, judge, parent_id, locale)
+            pendings[job_id] = pending
+            # 飛行画面に必要な情報だけを公開する (画像キーやハッシュは内部に残す)
+            job["pending"] = {
+                "pilot_name": pending["pilot_name"],
+                "glyph": pending["glyph"],
+                "image_url": f"/uploads/{pending['image_file']}",
+                "evaluation": pending["evaluation"],
+            }
+            job["status"] = "ready"
         except SubmissionError as e:
             # 利用者向けの文言を取り出す (JudgeError は detail.error、不適切画像は detail.errors.image)
             job["error"] = e.detail.get("error") or e.detail.get("errors", {}).get("image") or "審査に失敗しました。"
@@ -331,11 +381,13 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
         # 入力検査とレート制限は同期の POST /api/flights と同じ (エラーもその場で返す)
         pilot_name, glyph, clean = await validate_submission(request, pilot_name, glyph, image, parent_id)
         job_id = uuid.uuid4().hex
-        jobs[job_id] = {"status": "judging", "flight": None, "error": None}
+        jobs[job_id] = {"status": "judging", "flight": None, "error": None, "pending": None}
         # 単一インスタンス前提のメモリ内管理。再起動で消え、複数台構成では共有されない。
         # 増え続けないよう、上限を超えたら古いものから消す (dict は挿入順)
         while len(jobs) > MAX_JOBS:
-            del jobs[next(iter(jobs))]
+            old = next(iter(jobs))
+            del jobs[old]
+            pendings.pop(old, None)
         background_tasks.add_task(run_job, job_id, pilot_name, glyph, clean, judge, parent_id,
                                   normalize_locale(locale))
         return {"job_id": job_id, "status": "judging"}
@@ -347,10 +399,59 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
             raise HTTPException(status_code=404, detail={"error": "審査の受付が見つかりません。"})
         return {"job_id": job_id, **job}
 
+    def validate_taps(raw: object) -> list[float]:
+        """連打モードのタップログの検査。不正な入力は 422 で拒否する。"""
+        error = HTTPException(status_code=422, detail={"error": "タップの記録が不正です。もう一度飛んでください。"})
+        if not isinstance(raw, list) or len(raw) > MAX_TAPS:
+            raise error
+        taps: list[float] = []
+        for value in raw:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise error
+            t = float(value)
+            if not (0.0 <= t <= MAX_TAP_TIME_SEC) or (taps and t < taps[-1]):
+                raise error
+            taps.append(t)
+        return taps
+
+    @app.post("/api/flight-jobs/{job_id}/complete")
+    def complete_flight_job(job_id: str, payload: dict):
+        """審査済みのジョブを飛ばして記録する。連打モードはタップログをサーバーで
+        再シミュレーションし、その距離を記録する (クライアントの主張距離は信用しない)。
+        おまかせモードは従来の自動計算。通常の def なのでスレッドプールで実行される。"""
+        job = jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail={"error": "審査の受付が見つかりません。"})
+        if job["status"] == "done":
+            raise HTTPException(status_code=409, detail={"error": "この飛行はすでに記録されています。"})
+        if job["status"] != "ready" or job_id not in pendings:
+            raise HTTPException(status_code=409, detail={"error": "まだ審査が終わっていません。"})
+        mode = payload.get("mode")
+        if mode not in ("pedal", "auto"):
+            raise HTTPException(status_code=422, detail={"error": "飛ばし方が指定されていません。"})
+        pending = pendings[job_id]
+        if mode == "pedal":
+            taps = validate_taps(payload.get("taps"))
+            flight = record_submission(pending, "pedal", taps=taps)
+            claimed = payload.get("distance")
+            if isinstance(claimed, (int, float)) and not isinstance(claimed, bool):
+                # 主張距離と再計算が大きくずれる場合も、記録は再計算値を採用する (ログだけ残す)
+                if abs(float(claimed) - flight["distance_m"]) > max(2.0, flight["distance_m"] * 0.05):
+                    logger.warning("pedal distance mismatch: claimed=%s server=%s (job=%s)",
+                                   claimed, flight["distance_m"], job_id[:8])
+        else:
+            flight = record_submission(pending, "auto")
+        job["flight"] = flight
+        job["status"] = "done"
+        job["pending"] = None
+        del pendings[job_id]
+        return flight
+
     @app.get("/api/flights")
     def ranking(limit: int = 50, period: Literal["all", "week", "month", "season"] = "all",
                 type: Literal["glider", "human_powered_prop", "other"] | None = None,
-                pilot: str | None = None, glyph: bool = False):
+                pilot: str | None = None, glyph: bool = False,
+                mode: Literal["pedal", "auto"] | None = None):
         since = until = None
         if period == "season":  # 今月 (UTC) の大会
             since, until = season_bounds(season_of(datetime.now(timezone.utc)))
@@ -358,7 +459,7 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
             days = PERIOD_DAYS[period]
             since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
         return store.ranking(max(1, min(limit, 200)), since=since, until=until, aircraft_type=type,
-                             pilot=(pilot or "").strip() or None, glyph_only=glyph)
+                             pilot=(pilot or "").strip() or None, glyph_only=glyph, mode=mode)
 
     @app.get("/api/pilots/{name}")
     def get_pilot(name: str):
