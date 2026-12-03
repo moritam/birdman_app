@@ -10,6 +10,12 @@ const { t } = useI18n({ useScope: 'global' })
 const router = useRouter()
 const NAME_KEY = 'birdman.pilotName'
 
+// ヒーロー動画: 動きを減らす設定の人には自動再生せずポスターだけ見せる
+const reducedMotion = ref(
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+const heroVideoFailed = ref(false)
+
 const pilotName = ref(readName())
 const file = ref(null)
 const previewUrl = ref('')
@@ -70,6 +76,17 @@ onBeforeUnmount(() => { if (previewUrl.value) URL.revokeObjectURL(previewUrl.val
 
 <template>
   <section class="relative overflow-hidden border-2 border-paper/20 bg-ink px-6 py-10 text-center text-paper">
+    <!-- 背景のヒーロー動画 (装飾。読み込めない・動きを減らす設定ではポスター画像) -->
+    <video v-if="!reducedMotion && !heroVideoFailed"
+           class="absolute inset-0 h-full w-full object-cover" aria-hidden="true"
+           autoplay muted loop playsinline preload="metadata" poster="/assets/hero-flight.jpg">
+      <source src="/assets/hero-flight.webm" type="video/webm" />
+      <source src="/assets/hero-flight.mp4" type="video/mp4" @error="heroVideoFailed = true" />
+    </video>
+    <img v-else src="/assets/hero-flight.jpg" alt="" aria-hidden="true"
+         class="absolute inset-0 h-full w-full object-cover" />
+    <!-- 文字を読みやすくする暗い幕 -->
+    <div aria-hidden="true" class="absolute inset-0 bg-ink/60"></div>
     <!-- 背景の大きな英字 (ポスターの刷り) -->
     <span aria-hidden="true"
           class="kicker pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 select-none text-[22vw] leading-none text-blood/25 sm:text-[160px]">Birdmen</span>
