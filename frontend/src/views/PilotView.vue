@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { FAILURE_LABELS, formatDistance, getPilot } from '../api.js'
-import { trendPoints } from '../pilot.js'
+import { flattenLineages, trendPoints } from '../pilot.js'
 
 const props = defineProps({ name: { type: String, required: true } })
 
@@ -30,6 +30,23 @@ const dots = computed(() => {
   return pilot.value.history.map((f, i) => ({ f, x: xy[i][0], y: xy[i][1] }))
 })
 const newestFirst = computed(() => (pilot.value ? [...pilot.value.history].reverse() : []))
+
+// 改良の系譜 (v1 → v2 → ...) を表示用の行にしたもの。系譜が無ければ空
+const lineageRows = computed(() => flattenLineages(pilot.value?.lineages ?? []))
+const SCORE_LABELS = {
+  wing_area: '翼面積',
+  aspect_ratio: 'アスペクト比',
+  structure: '構造',
+  weight_balance: '重心',
+  stability: '安定性',
+  propulsion: '推進力',
+}
+const scoreLine = (row) => Object.entries(SCORE_LABELS)
+  .map(([key, label]) => `${label} ${row.scores?.[key] ?? 0}`).join(' / ')
+const parentDelta = (row) => {
+  const d = row.distance_m - row.parent_distance_m
+  return `${d >= 0 ? '+' : '-'}${formatDistance(Math.abs(d))}`
+}
 
 const day = (iso) => iso.slice(0, 10)
 
@@ -80,6 +97,25 @@ function versusTarget(f) {
         <p v-if="pilot.common_failure" class="mt-3 text-sm font-bold">
           よくある失敗: {{ FAILURE_LABELS[pilot.common_failure] }}（{{ pilot.failure_counts[pilot.common_failure] }}回）
         </p>
+      </div>
+
+      <div v-if="lineageRows.length" class="flyer p-5">
+        <h2 class="mb-3 font-bold">🧬 機体の系譜</h2>
+        <ul>
+          <li v-for="row in lineageRows" :key="row.id"
+              class="flex flex-wrap items-baseline gap-x-3 py-2 text-sm"
+              :class="{ 'mt-2 border-t-2 border-ink/30': row.depth === 0 && row.lineage > 0 }"
+              :style="{ paddingLeft: `${row.depth * 1.5}rem` }">
+            <span class="font-rock tracking-wide text-blood">v{{ row.version }}</span>
+            <RouterLink :to="`/flights/${row.id}`" class="font-bold text-blood underline">{{ row.design_name }}</RouterLink>
+            <span class="font-mono tabular-nums">{{ formatDistance(row.distance_m) }}</span>
+            <span v-if="row.parent_distance_m != null" class="text-xs tabular-nums"
+                  :class="row.distance_m - row.parent_distance_m > 0 ? 'text-emerald-700' : row.distance_m - row.parent_distance_m < 0 ? 'text-rose-700' : 'text-ink/50'">
+              前作比 {{ parentDelta(row) }}
+            </span>
+            <span class="w-full text-xs text-ink/60">{{ scoreLine(row) }}</span>
+          </li>
+        </ul>
       </div>
 
       <div class="flyer p-5">

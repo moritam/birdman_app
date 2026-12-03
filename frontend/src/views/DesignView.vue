@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
-import { createFlightJob } from '../api.js'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { createFlightJob, getFlight } from '../api.js'
 import { PARAMS, SPAR_MATERIALS, defaultDesign, normalizeDesign } from '../design.js'
 import { svgToCanvas, svgToPngFile } from '../svgToPng.js'
 import { designFromGlyph, firstGrapheme, measureGlyph } from '../glyph.js'
@@ -10,6 +10,7 @@ import JudgingOverlay from '../components/JudgingOverlay.vue'
 import SketchPad from '../components/SketchPad.vue'
 
 const router = useRouter()
+const route = useRoute()
 const DESIGN_KEY = 'birdman.design'
 const NAME_KEY = 'birdman.pilotName'
 const MODE_KEY = 'birdman.designMode'
@@ -109,6 +110,21 @@ function reset() {
 // 手描きは文字の形から作った図面ではないので、印を付けない
 const submitGlyph = computed(() => (mode.value === 'sketch' ? '' : glyphChar.value))
 
+// ---------- 改良元の記録 (系譜) ----------
+// 記録ページの「設計を改良する」から来たとき、?parent={id} で改良元が引き継がれる
+const parentFlight = ref(null)
+watch(() => route.query.parent, async (parent) => {
+  parentFlight.value = null
+  const id = Number(parent)
+  if (!Number.isInteger(id) || id <= 0) return
+  try {
+    parentFlight.value = await getFlight(id)
+  } catch { /* 改良元が取れなくても、通常の投稿はできる */ }
+}, { immediate: true })
+// 系譜に残るのは、改良元と同じパイロット名で投稿したときだけ (サーバー側でも同じ検査がある)
+const submitParentId = computed(() => (parentFlight.value
+  && parentFlight.value.pilot_name === pilotName.value.trim() ? parentFlight.value.id : null))
+
 const canSubmit = computed(() =>
   pilotName.value.trim() && !submitting.value && !(mode.value === 'sketch' && sketchEmpty.value))
 
@@ -122,7 +138,7 @@ async function submit() {
     const file = mode.value === 'sketch'
       ? await sketch.value.toFile()
       : await svgToPngFile(drawing.value.svg, 'design.png')
-    const job = await createFlightJob(pilotName.value.trim(), file, submitGlyph.value)
+    const job = await createFlightJob(pilotName.value.trim(), file, submitGlyph.value, submitParentId.value)
     router.push({ name: 'job', params: { jobId: job.job_id } })
   } catch (e) {
     error.value = e.message
@@ -233,6 +249,13 @@ async function submit() {
         </div>
       </fieldset>
     </div>
+
+    <p v-if="parentFlight" class="flyer p-4 text-sm">
+      🧬 <RouterLink :to="`/flights/${parentFlight.id}`" class="font-bold text-blood underline">{{ parentFlight.design_name }}</RouterLink>
+      （{{ parentFlight.pilot_name }}）の改良版を設計しています。
+      <span v-if="submitParentId">このまま投稿すると、系譜に「改良版」として残ります。</span>
+      <span v-else>パイロット名を改良元と同じにすると、系譜に残ります。</span>
+    </p>
 
     <div class="flex flex-col gap-3 flyer p-5 sm:flex-row sm:items-end">
       <div class="flex-1">

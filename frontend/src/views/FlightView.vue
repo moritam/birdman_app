@@ -39,9 +39,10 @@ const SCORE_LABELS = {
   propulsion: '推進力',
 }
 
-// 前回との差分 (前回が無いときは null)
+// 差分の基準: 改良元 (親) があれば親、無ければ同じパイロットの前回の記録 (どちらも無いときは null)
+const baseFlight = computed(() => flight.value?.parent ?? flight.value?.previous ?? null)
 function scoreDiff(key) {
-  const prev = flight.value?.previous?.scores?.[key]
+  const prev = baseFlight.value?.scores?.[key]
   if (prev == null) return null
   return (ev.value.scores?.[key] ?? 0) - prev
 }
@@ -49,7 +50,7 @@ function diffText(d) {
   return d > 0 ? `+${d}` : `${d}`
 }
 const distanceDiff = computed(() => {
-  const p = flight.value?.previous
+  const p = baseFlight.value
   return p ? flight.value.distance_m - p.distance_m : null
 })
 
@@ -173,9 +174,20 @@ function replay() {
         <div class="flyer p-6 text-center">
           <p class="text-sm font-semibold text-ink/60">記録</p>
           <p class="font-rock text-6xl tabular-nums tracking-wide text-blood">{{ formatDistance(flight.distance_m) }}</p>
-          <p v-if="flight.previous" class="mt-1 text-sm text-ink/70">
-            前回（<RouterLink :to="`/flights/${flight.previous.id}`" class="font-bold text-blood underline">{{ flight.previous.design_name }}</RouterLink>）より
+          <p v-if="baseFlight" class="mt-1 text-sm text-ink/70">
+            <template v-if="flight.parent">
+              前作（<RouterLink :to="`/flights/${flight.parent.id}`" class="font-bold text-blood underline">{{ flight.parent.design_name }}</RouterLink>）の改良版です。前作より
+            </template>
+            <template v-else>
+              前回（<RouterLink :to="`/flights/${flight.previous.id}`" class="font-bold text-blood underline">{{ flight.previous.design_name }}</RouterLink>）より
+            </template>
             <span class="font-bold tabular-nums" :class="distanceDiff > 0 ? 'text-emerald-700' : distanceDiff < 0 ? 'text-rose-700' : ''">{{ distanceDiff >= 0 ? '+' : '-' }}{{ formatDistance(Math.abs(distanceDiff)) }}</span>
+          </p>
+          <p v-if="flight.children?.length" class="mt-1 text-sm text-ink/70">
+            この機体の改良版:
+            <template v-for="(child, i) in flight.children" :key="child.id">
+              <span v-if="i > 0">、</span><RouterLink :to="`/flights/${child.id}`" class="font-bold text-blood underline">{{ child.design_name }}</RouterLink>
+            </template>
           </p>
           <p class="mt-2 text-lg font-bold">{{ rankMessage }}<span class="whitespace-nowrap text-sm font-normal text-ink/60">（全 {{ flight.total }} 機中）</span></p>
           <div class="mt-3 flex flex-wrap justify-center gap-2 text-xs">
@@ -213,7 +225,7 @@ function replay() {
 
           <div class="flyer p-5">
             <h2 class="mb-3 font-bold">📊 採点</h2>
-            <ScoreRadar :current="ev.scores ?? {}" :previous="flight.previous?.scores ?? null" class="mx-auto mb-4 max-w-xs" />
+            <ScoreRadar :current="ev.scores ?? {}" :previous="baseFlight?.scores ?? null" class="mx-auto mb-4 max-w-xs" />
             <dl class="space-y-2">
               <div v-for="(label, key) in SCORE_LABELS" :key="key" class="flex items-center gap-2 text-sm">
                 <dt class="w-24 shrink-0 text-ink/60">{{ label }}</dt>
@@ -241,7 +253,7 @@ function replay() {
                   :class="withGhost ? 'bg-paper text-ink' : 'text-paper'">
             👻 {{ withGhost ? 'ゴーストを消す' : namedRival ? `${rival.design_name}と並べて飛ぶ` : `${rival.rank}位と並べて飛ぶ` }}
           </button>
-          <RouterLink to="/design" class="btn-blood px-4 py-2 ">📐 設計を改良する</RouterLink>
+          <RouterLink :to="{ name: 'design', query: { parent: flight.id } }" class="btn-blood px-4 py-2 ">📐 設計を改良する</RouterLink>
           <RouterLink to="/" class="border-2 border-paper px-4 py-2 font-bold text-paper hover:bg-paper hover:text-ink">✈️ 別の機体で挑戦</RouterLink>
           <RouterLink to="/ranking" class="border-2 border-paper px-4 py-2 font-bold text-paper hover:bg-paper hover:text-ink">🏆 ランキング</RouterLink>
         </div>

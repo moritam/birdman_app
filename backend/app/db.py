@@ -54,6 +54,7 @@ MIGRATIONS = [
     ("image_key", "ALTER TABLE flights ADD COLUMN image_key TEXT"),
     ("glyph", "ALTER TABLE flights ADD COLUMN glyph TEXT"),  # 「文字から設計」の文字 (それ以外は NULL)
     ("image_phash", "ALTER TABLE flights ADD COLUMN image_phash TEXT"),  # dHash の 16 進文字列 (近重複の検知用)
+    ("parent_id", "ALTER TABLE flights ADD COLUMN parent_id INTEGER"),  # 改良元の記録 (系譜)。新規の機体は NULL
 ]
 INDEXES = """
 CREATE INDEX IF NOT EXISTS idx_flights_image_key ON flights (image_key);
@@ -98,12 +99,13 @@ class FlightStore:
 
     def insert(self, *, pilot_name: str, evaluation: dict, distance_m: float,
                failure: str, wind_ms: float, path: list[dict], image_file: str,
-               image_key: str | None = None, glyph: str | None = None, image_phash: str | None = None) -> int:
+               image_key: str | None = None, glyph: str | None = None, image_phash: str | None = None,
+               parent_id: int | None = None) -> int:
         with self._conn() as conn:
             cur = conn.execute(
                 """INSERT INTO flights (pilot_name, design_name, aircraft_type, distance_m,
-                   failure, wind_ms, evaluation_json, path_json, image_file, created_at, image_key, glyph, image_phash)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   failure, wind_ms, evaluation_json, path_json, image_file, created_at, image_key, glyph, image_phash, parent_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     pilot_name,
                     evaluation.get("design_name", "")[:30] or "名無し号",
@@ -118,6 +120,7 @@ class FlightStore:
                     image_key,
                     glyph,
                     image_phash,
+                    parent_id,
                 ),
             )
             return int(cur.lastrowid)
@@ -221,7 +224,28 @@ class FlightStore:
             ).fetchone()[0] + 1
             total = conn.execute("SELECT COUNT(*) FROM flights").fetchone()[0]
             previous = self._previous_summary(conn, row)
-        return self._to_dict(row, detail=True) | {"rank": rank, "total": total, "previous": previous}
+            parent = None
+            if row["parent_id"] is not None:
+                parent_row = conn.execute(
+                    "SELECT * FROM flights WHERE id = ?", (row["parent_id"],)).fetchone()
+                parent = self._flight_summary(parent_row) if parent_row else None
+            child_rows = conn.execute(
+                "SELECT * FROM flights WHERE parent_id = ? ORDER BY id ASC", (flight_id,)).fetchall()
+            children = [self._flight_summary(r) for r in child_rows]
+        return self._to_dict(row, detail=True) | {
+            "rank": rank, "total": total, "previous": previous, "parent": parent, "children": children}
+
+    @staticmethod
+    def _flight_summary(row) -> dict:
+        """関連する記録 (前回・改良元・改良版) の要約。差分の表示に使う。"""
+        return {
+            "id": row["id"],
+            "design_name": row["design_name"],
+            "distance_m": row["distance_m"],
+            "failure": row["failure"],
+            "created_at": row["created_at"],
+            "scores": json.loads(row["evaluation_json"]).get("scores", {}),
+        }
 
     @staticmethod
     def _previous_summary(conn, row) -> dict | None:
@@ -232,14 +256,7 @@ class FlightStore:
         ).fetchone()
         if prev is None:
             return None
-        return {
-            "id": prev["id"],
-            "design_name": prev["design_name"],
-            "distance_m": prev["distance_m"],
-            "failure": prev["failure"],
-            "created_at": prev["created_at"],
-            "scores": json.loads(prev["evaluation_json"]).get("scores", {}),
-        }
+        return FlightStore._flight_summary(prev)
 
     def pilot_profile(self, name: str) -> dict | None:
         """パイロット個人ページ用のまとめ。記録が無ければ None。"""
@@ -269,7 +286,30 @@ class FlightStore:
             "history": history,
             "failure_counts": failure_counts,
             "common_failure": max(failures, key=failures.get) if failures else None,
+            "lineages": self._lineages(rows),
         }
+
+    @staticmethod
+    def _lineages(rows) -> list[dict]:
+        """改良の系譜。parent_id のつながりを木にし、改良版のある根 (初代) だけを古い順に返す。
+
+        各ノードは _flight_summary に children (同じ形の配列) を足したもの。枝分かれもありうる。
+        親が同じパイロットの記録に無いもの (削除された等) は根として扱う。
+        """
+        nodes = {}
+        for row in rows:
+            node = FlightStore._flight_summary(row)
+            node["children"] = []
+            nodes[row["id"]] = node
+        roots = []
+        for row in rows:
+            node = nodes[row["id"]]
+            parent = nodes.get(row["parent_id"])
+            if parent is None:
+                roots.append(node)
+            else:
+                parent["children"].append(node)
+        return [root for root in roots if root["children"]]
 
     def close_season(self, season: str, top_n: int = 10) -> list[dict]:
         """そのシーズンの上位 top_n 件を殿堂入りにする (すでに入っている記録はそのまま)。入った記録を返す。"""
@@ -352,6 +392,7 @@ class FlightStore:
             "image_url": f"/uploads/{row['image_file']}",
             "created_at": row["created_at"],
             "glyph": row["glyph"],
+            "parent_id": row["parent_id"],
         }
         if detail:
             data["wind_ms"] = row["wind_ms"]
