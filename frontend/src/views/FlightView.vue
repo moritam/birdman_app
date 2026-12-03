@@ -6,6 +6,7 @@ import { formatDistance, getFlight, getRanking } from '../api.js'
 import { versusText } from '../flight.js'
 import NotFoundView from './NotFoundView.vue'
 import FlightCanvas from '../components/FlightCanvas.vue'
+import ModeBadge from '../components/ModeBadge.vue'
 import ScoreRadar from '../components/ScoreRadar.vue'
 import ShareButtons from '../components/ShareButtons.vue'
 
@@ -184,6 +185,7 @@ function replay() {
           </p>
           <p class="mt-2 text-lg font-bold">{{ rankMessage }}<span class="whitespace-nowrap text-sm font-normal text-ink/60">{{ t('flight.outOf', { total: flight.total }) }}</span></p>
           <div class="mt-3 flex flex-wrap justify-center gap-2 text-xs">
+            <ModeBadge :mode="flight.mode ?? 'auto'" class="px-3 py-1" />
             <span v-if="flight.glyph" class="border border-blood bg-blood px-3 py-1 font-bold text-paper">{{ t('common.fromGlyph', { glyph: flight.glyph }) }}</span>
             <span class="border border-ink px-3 py-1">{{ t(`type.${flight.aircraft_type}`) }}</span>
             <span class="border border-ink px-3 py-1" :class="flight.failure === 'none' ? 'bg-ink text-paper' : 'bg-blood text-paper'">

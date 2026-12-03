@@ -72,7 +72,7 @@ export async function getFlight(id) {
   return cache.get(String(id)) ?? request(`/api/flights/${id}`)
 }
 
-// filters: { period: 'all' | 'season' | 'week' | 'month', type: 'glider' | 'human_powered_prop', pilot, glyph: true }
+// filters: { period: 'all' | 'season' | 'week' | 'month', type: 'glider' | 'human_powered_prop', mode: 'pedal' | 'auto', pilot, glyph: true }
 export function getRanking(limit = 50, filters = {}) {
   const params = new URLSearchParams({ limit })
   for (const [k, v] of Object.entries(filters)) if (v && v !== 'all') params.set(k, v)

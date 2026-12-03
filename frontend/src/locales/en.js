@@ -123,6 +123,10 @@ export default {
       human_powered_prop: 'Propeller Aircraft',
     },
     glyphOnly: '🔤 From a Character',
+    modeLabel: 'Flight Style',
+    modeFilter: {
+      all: 'All Flight Styles',
+    },
     mineOnly: 'Only my flights ({name})',
     hallOfFame: 'Hall of Fame',
     season: '{monthName} {year} Season',

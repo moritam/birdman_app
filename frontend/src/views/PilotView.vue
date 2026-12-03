@@ -4,6 +4,7 @@ import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { formatDistance, getPilot } from '../api.js'
 import { flattenLineages, trendPoints } from '../pilot.js'
+import ModeBadge from '../components/ModeBadge.vue'
 
 const { t } = useI18n({ useScope: 'global' })
 const props = defineProps({ name: { type: String, required: true } })
@@ -121,6 +122,7 @@ function versusTarget(f) {
               <span class="font-mono text-ink/60">{{ day(f.created_at) }}</span>
               <span class="min-w-0 flex-1 truncate font-bold">{{ f.design_name }}</span>
               <span class="font-mono tabular-nums">{{ formatDistance(f.distance_m) }}</span>
+              <ModeBadge :mode="f.mode ?? 'auto'" />
               <span class="border border-ink px-2 text-xs" :class="f.failure === 'none' ? 'bg-ink text-paper' : 'bg-blood text-paper'">
                 {{ t(`failure.${f.failure}`) }}
               </span>

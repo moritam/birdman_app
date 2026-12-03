@@ -2,6 +2,7 @@
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { formatDistance } from '../api.js'
+import ModeBadge from './ModeBadge.vue'
 
 const { t } = useI18n({ useScope: 'global' })
 
@@ -42,8 +43,9 @@ function versusTarget(f) {
                   :title="t('common.fromGlyph', { glyph: f.glyph })" :aria-label="t('common.fromGlyph', { glyph: f.glyph })">{{ f.glyph }}</span>
             <span class="truncate font-semibold">{{ f.design_name }}</span>
           </span>
-          <span class="block truncate text-xs text-ink/60">
-            {{ f.pilot_name }} ・ {{ t(`failure.${f.failure}`) }}
+          <span class="flex items-center gap-1.5 text-xs text-ink/60">
+            <span class="truncate">{{ f.pilot_name }} ・ {{ t(`failure.${f.failure}`) }}</span>
+            <ModeBadge :mode="f.mode ?? 'auto'" class="shrink-0" />
           </span>
         </span>
         <span class="shrink-0 font-rock text-lg tracking-wide text-blood tabular-nums">

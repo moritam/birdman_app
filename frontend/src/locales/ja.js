@@ -123,6 +123,10 @@ export default {
       human_powered_prop: 'プロペラ機',
     },
     glyphOnly: '🔤 文字から設計',
+    modeLabel: '飛ばし方',
+    modeFilter: {
+      all: 'すべての飛ばし方',
+    },
     mineOnly: '自分 ({name}) の記録だけ',
     hallOfFame: '殿堂入り',
     season: '{year}年{month}月シーズン',

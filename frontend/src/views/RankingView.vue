@@ -20,6 +20,11 @@ const TYPES = [
   { value: 'glider' },
   { value: 'human_powered_prop' },
 ]
+const MODES = [
+  { value: 'all' },
+  { value: 'pedal' },
+  { value: 'auto' },
+]
 
 const myName = (() => {
   try { return localStorage.getItem('birdman.pilotName') ?? '' } catch { return '' }
@@ -29,6 +34,7 @@ const myName = (() => {
 const pick = (value, list) => (list.some((o) => o.value === value) ? value : 'all')
 const period = computed(() => pick(route.query.period, PERIODS))
 const type = computed(() => pick(route.query.type, TYPES))
+const mode = computed(() => pick(route.query.mode, MODES))
 const mine = computed(() => route.query.mine === '1' && !!myName)
 const glyphOnly = computed(() => route.query.glyph === '1')
 
@@ -42,12 +48,12 @@ const flights = ref([])
 const loading = ref(true)
 const error = ref('')
 
-watch([period, type, mine, glyphOnly], async () => {
+watch([period, type, mode, mine, glyphOnly], async () => {
   loading.value = true
   error.value = ''
   try {
     flights.value = await getRanking(100, {
-      period: period.value, type: type.value, pilot: mine.value ? myName : '', glyph: glyphOnly.value,
+      period: period.value, type: type.value, mode: mode.value, pilot: mine.value ? myName : '', glyph: glyphOnly.value,
     })
   } catch (e) {
     error.value = e.message
@@ -67,7 +73,7 @@ const seasonLabel = (season) => {
 
 const emptyMessage = computed(() => {
   if (mine.value) return t('ranking.emptyMine', { name: myName })
-  if (period.value !== 'all' || type.value !== 'all' || glyphOnly.value) return t('ranking.emptyFiltered')
+  if (period.value !== 'all' || type.value !== 'all' || mode.value !== 'all' || glyphOnly.value) return t('ranking.emptyFiltered')
   return undefined
 })
 </script>
@@ -95,6 +101,12 @@ const emptyMessage = computed(() => {
               class="border px-3 py-1.5 transition"
               :class="glyphOnly ? 'border-blood bg-blood font-bold text-paper' : 'border-paper/40 text-paper/70 hover:border-paper hover:text-paper'"
               @click="setFilter('glyph', glyphOnly ? undefined : '1')">{{ t('ranking.glyphOnly') }}</button>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 text-sm" role="group" :aria-label="t('ranking.modeLabel')">
+      <button v-for="m in MODES" :key="m.value" type="button" :aria-pressed="mode === m.value"
+              class="border px-3 py-1.5 transition"
+              :class="mode === m.value ? 'border-paper bg-paper font-bold text-ink' : 'border-paper/40 text-paper/70 hover:border-paper hover:text-paper'"
+              @click="setFilter('mode', m.value)">{{ m.value === 'all' ? t('ranking.modeFilter.all') : t(`mode.${m.value}`) }}</button>
       <label v-if="myName" class="ml-auto flex cursor-pointer items-center gap-2 py-1.5 text-paper/80">
         <input type="checkbox" class="h-5 w-5 accent-blood" :checked="mine"
                @change="setFilter('mine', $event.target.checked ? '1' : undefined)" />
