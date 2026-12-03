@@ -10,3 +10,5 @@ frontend/dist
 backend/.venv
 backend/data
 backend/tests
+backups
+scripts
