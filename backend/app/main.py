@@ -6,6 +6,7 @@ GET    /api/flight-jobs/{job_id}  審査の状態 (judging|done|error) と結果
 GET    /api/flights          ランキング (距離の降順。period=week|month|season・type・pilot・glyph で絞り込める)
 GET    /api/flights/{id}     飛行記録の詳細 (アニメーション用の経路・講評を含む)
 GET    /api/flights/{id}/card.png  シェア用のカード画像 (SNS のプレビューに使う)
+GET    /api/flights/{id}/versus-card.png?opponent={id}  対決 (ゴースト飛行) のシェア用カード画像
 DELETE /api/flights/{id}     記録の削除 (運営者用。BIRDMAN_ADMIN_TOKEN が必要)
 GET    /api/hall-of-fame     殿堂入り (終わったシーズンの上位 10 件。呼ぶと過去のシーズンを自動で締める)
 POST   /api/admin/seasons/close  終わったシーズンを今すぐ締める (運営者用)
@@ -35,7 +36,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import ogp
-from .card import render_card
+from .card import render_card, render_versus_card
 from .db import FlightStore, season_bounds, season_of
 from .glyph import is_single_glyph
 from .images import CleanImage, InvalidImage, sanitize
@@ -359,6 +360,22 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
         return Response(render_card(flight, image_path), media_type="image/png",
                         headers={"Cache-Control": "public, max-age=300"})
 
+    @app.get("/api/flights/{flight_id}/versus-card.png")
+    def flight_versus_card(flight_id: int, opponent: int):
+        flight = store.get(flight_id)
+        if flight is None:
+            raise HTTPException(status_code=404, detail={"error": "記録が見つかりません。"})
+        if opponent == flight_id:
+            raise HTTPException(status_code=400, detail={"error": "対決相手に自分自身は選べません。"})
+        rival = store.get(opponent)
+        if rival is None:
+            raise HTTPException(status_code=404, detail={"error": "対決相手の記録が見つかりません。"})
+        image_path = upload_dir / Path(flight["image_url"]).name
+        opponent_image_path = upload_dir / Path(rival["image_url"]).name
+        return Response(render_versus_card(flight, rival, image_path, opponent_image_path),
+                        media_type="image/png",
+                        headers={"Cache-Control": "public, max-age=300"})
+
     @app.delete("/api/flights/{flight_id}", status_code=204, include_in_schema=False)
     def delete_flight(flight_id: int, authorization: str = Header("")):
         require_admin(authorization)
@@ -410,7 +427,12 @@ def create_app(*, data_dir: Path | None = None, judge: Judge | None = None,
                 flight = store.get(int(m.group(1)))
                 if flight:
                     found = True
-                    meta = ogp.flight_meta(flight, page_url, f"{root}/api/flights/{flight['id']}/card.png")
+                    card_url = f"{root}/api/flights/{flight['id']}/card.png"
+                    # 対決リンク (?rival={id}) では、プレビュー画像も対決カードにする
+                    rival_id = request.query_params.get("rival", "")
+                    if rival_id.isdigit() and int(rival_id) != flight["id"] and store.get(int(rival_id)):
+                        card_url = f"{root}/api/flights/{flight['id']}/versus-card.png?opponent={int(rival_id)}"
+                    meta = ogp.flight_meta(flight, page_url, card_url)
             return HTMLResponse(ogp.render(index_html, meta), status_code=200 if found else 404,
                                 # 更新後に古い画面 (消えた assets を指す) を出さない
                                 headers={"Cache-Control": "no-cache"})

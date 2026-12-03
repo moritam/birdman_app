@@ -32,6 +32,15 @@ const dots = computed(() => {
 const newestFirst = computed(() => (pilot.value ? [...pilot.value.history].reverse() : []))
 
 const day = (iso) => iso.slice(0, 10)
+
+// 「この機体と対決」の行き先。自己ベストの機体を土台に、その機体を相手 (?rival=) に指名する。
+// 自己ベスト自身なら、相手は距離が次に大きい機体。比べる相手が居なければ null
+function versusTarget(f) {
+  if (!pilot.value) return null
+  if (pilot.value.best_flight_id !== f.id) return { id: pilot.value.best_flight_id, rival: f.id }
+  const other = [...pilot.value.history].sort((a, b) => b.distance_m - a.distance_m).find((x) => x.id !== f.id)
+  return other ? { id: f.id, rival: other.id } : null
+}
 </script>
 
 <template>
@@ -76,8 +85,8 @@ const day = (iso) => iso.slice(0, 10)
       <div class="flyer p-5">
         <h2 class="mb-3 font-bold">🗂 履歴</h2>
         <ul class="divide-y divide-ink/20">
-          <li v-for="f in newestFirst" :key="f.id">
-            <RouterLink :to="`/flights/${f.id}`" class="flex flex-wrap items-baseline gap-x-3 py-2 text-sm hover:bg-paper-dim">
+          <li v-for="f in newestFirst" :key="f.id" class="flex items-stretch">
+            <RouterLink :to="`/flights/${f.id}`" class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 py-2 text-sm hover:bg-paper-dim">
               <span class="font-mono text-ink/60">{{ day(f.created_at) }}</span>
               <span class="min-w-0 flex-1 truncate font-bold">{{ f.design_name }}</span>
               <span class="font-mono tabular-nums">{{ formatDistance(f.distance_m) }}</span>
@@ -85,6 +94,13 @@ const day = (iso) => iso.slice(0, 10)
                 {{ FAILURE_LABELS[f.failure] }}
               </span>
             </RouterLink>
+            <RouterLink
+              v-if="versusTarget(f)"
+              :to="{ name: 'flight', params: { id: versusTarget(f).id }, query: { rival: versusTarget(f).rival } }"
+              class="flex shrink-0 items-center px-1.5 text-base hover:bg-paper-dim"
+              :title="`${f.design_name} と対決する`"
+              :aria-label="`${f.design_name} と対決する`"
+            >⚔️</RouterLink>
           </li>
         </ul>
       </div>

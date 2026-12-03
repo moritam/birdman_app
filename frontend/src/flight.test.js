@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
-  BREAKUP_AT, RUNUP_SEC, commentary, currentLine, debris, flightDuration, positionAt, prefersReducedMotion, progress, samplePath, timeScale,
+  BREAKUP_AT, RUNUP_SEC, commentary, currentLine, debris, flightDuration, positionAt, prefersReducedMotion, progress, samplePath, timeScale, versusResult, versusText,
 } from './flight.js'
 
 // physics.build_path の素直な滑空と同じ形
@@ -82,6 +82,21 @@ describe('空中分解の破片', () => {
     assert.notDeepEqual(debris(7), debris(8))
     assert.equal(debris(7, 4).length, 4)
     assert.ok(debris(0).every((p) => p.vy < 0)) // 最初は上に跳ねる
+  })
+})
+
+describe('対決の勝敗', () => {
+  it('勝ち・負け・引き分けを判定し、差は絶対値', () => {
+    assert.deepEqual(versusResult(112.5, 100), { outcome: 'win', diff: 12.5 })
+    assert.deepEqual(versusResult(100, 112.5), { outcome: 'lose', diff: 12.5 })
+    assert.deepEqual(versusResult(100, 100), { outcome: 'draw', diff: 0 })
+  })
+
+  it('勝敗の文言は、差の距離つきで分岐する', () => {
+    assert.equal(versusText(112.5, 100), '12.50 m 差で勝利！')
+    assert.equal(versusText(100, 112.5), '12.50 m 差で敗北…')
+    assert.equal(versusText(100, 100), 'まったく同距離！ 引き分け')
+    assert.equal(versusText(2500, 1000), '1.50 km 差で勝利！')
   })
 })
 
